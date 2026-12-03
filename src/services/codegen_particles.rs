@@ -74,7 +74,7 @@ impl ParticleCodegen {
     /// editor reports a missing or blocked effect before code is generated).
     /// A block naming the effect (`let _effect = "fire";`), which import reads back, then the
     /// literal.
-    fn emitter_expr(effect: &str) -> String {
+    pub(crate) fn emitter_expr(effect: &str) -> String {
         let literal = Self::lent(effect).map_or_else(|| "quartz::gpu_particles::ParticleEmitter::default()".to_owned(), |asset| asset.rust_emitter());
         format!("{{ let _effect = {effect:?}; {literal} }}")
     }
@@ -87,7 +87,7 @@ impl ParticleCodegen {
         Some(name.value())
     }
 
-    fn image_expr(effect: &str) -> String {
+    pub(crate) fn image_expr(effect: &str) -> String {
         let Some(asset) = Self::lent(effect).filter(|asset| asset.look.shape == ParticleShapeKind::Texture) else {
             return "None".to_owned();
         };

@@ -14,7 +14,7 @@
 //!   - `gradient_vertical` (mod.rs  396)
 //!   - `gradient_horizontal`(mod.rs 409)
 //!   - `gradient_four_corner`(mod.rs 422) bilinear
-//!   - `starfield`         (mod.rs  466)  radial falloff discs
+//!   - `starfield` + `Star` (ImageGen::starfield) power-law soft points, tints, halo
 //!   - `nebula`            (mod.rs  497)  scale 0.004, alpha = min(n*density*200, 180)
 //!   - `composite`         (mod.rs  520)
 //!   - `composite_with_vertical_fade` (mod.rs 531)
@@ -72,7 +72,8 @@ impl LcgRng {
         (self.state >> 33) as u32
     }
     fn next_f32(&mut self) -> f32 {
-        self.next_u32() as f32 / u32::MAX as f32
+        // The top 24 of next_u32's 31 bits over 2^24: uniform in 0..1, exact in an f32.
+        (self.next_u32() >> 7) as f32 / 16_777_216.0
     }
 }
 
@@ -167,7 +168,8 @@ fn gradient_four_corner(
     img
 }
 
-#[allow(clippy::too_many_arguments)]
+/// The engine's starfield (`ImageGen::starfield` and its `Star`): power-law brightness, soft
+/// round points sized by brightness, temperature tints, a halo on the brightest few.
 fn starfield(
     width: u32,
     height: u32,
@@ -179,31 +181,58 @@ fn starfield(
     let mut img = RgbaImage::new(width, height);
     let mut rng = LcgRng::new(seed);
     for _ in 0..density {
-        let x = rng.next_u32() % width.max(1);
-        let y = rng.next_u32() % height.max(1);
-        let brange = brightness_range.1.saturating_sub(brightness_range.0);
-        let brightness = brightness_range.0 + (rng.next_u32() % (brange as u32 + 1)) as u8;
-        let srange = (size_range.1.saturating_sub(size_range.0) + 1).max(1);
-        let radius = size_range.0 + rng.next_u32() % srange;
-        for dy in 0..=(radius * 2) {
-            for dx in 0..=(radius * 2) {
-                let px = x as i32 + dx as i32 - radius as i32;
-                let py = y as i32 + dy as i32 - radius as i32;
-                if px < 0 || py < 0 || px >= width as i32 || py >= height as i32 {
+        PreviewStar::roll(&mut rng, (width, height), size_range, brightness_range).paint(&mut img);
+    }
+    img
+}
+
+/// Port of the engine's `Star` (quartz `plugin/background/mod.rs`): keep the two identical.
+struct PreviewStar {
+    centre: (f32, f32),
+    peak: f32,
+    color: [f32; 3],
+    core: f32,
+    halo: f32,
+}
+
+impl PreviewStar {
+    const TINTS: [[f32; 3]; 4] = [[0.80, 0.88, 1.0], [1.0, 0.98, 0.95], [1.0, 0.92, 0.78], [1.0, 0.78, 0.58]];
+
+    fn roll(rng: &mut LcgRng, size: (u32, u32), size_range: (u32, u32), brightness_range: (u8, u8)) -> Self {
+        let centre = (rng.next_f32() * size.0 as f32, rng.next_f32() * size.1 as f32);
+        let share = rng.next_f32().powi(3);
+        let (low, high) = (f32::from(brightness_range.0) / 255.0, f32::from(brightness_range.1.max(brightness_range.0)) / 255.0);
+        let peak = low + (high - low) * share;
+        let width = size_range.0 as f32 + (size_range.1.saturating_sub(size_range.0)) as f32 * share;
+        let pick = rng.next_f32();
+        let tint = Self::TINTS[usize::from(pick > 0.25) + usize::from(pick > 0.7) + usize::from(pick > 0.9)];
+        let saturation = 0.3 + 0.7 * share;
+        let color = [0, 1, 2].map(|channel| 1.0 + (tint[channel] - 1.0) * saturation);
+        Self { centre, peak, color, core: 0.45 + 0.5 * width, halo: if share > 0.97 { 3.0 + 2.5 * width } else { 0.0 } }
+    }
+
+    fn paint(&self, img: &mut RgbaImage) {
+        let reach = (3.0 * self.core).max(3.0 * self.halo).ceil() as i32;
+        let (centre_x, centre_y) = (self.centre.0.floor() as i32, self.centre.1.floor() as i32);
+        for pixel_y in (centre_y - reach)..=(centre_y + reach) {
+            for pixel_x in (centre_x - reach)..=(centre_x + reach) {
+                let (Ok(column), Ok(row)) = (u32::try_from(pixel_x), u32::try_from(pixel_y)) else { continue };
+                if column >= img.width() || row >= img.height() {
                     continue;
                 }
-                let dist = ((dx as f32 - radius as f32).powi(2)
-                    + (dy as f32 - radius as f32).powi(2))
-                .sqrt();
-                if dist <= radius as f32 {
-                    let alpha =
-                        (brightness as f32 * (1.0 - dist / (radius as f32).max(0.01))) as u8;
-                    img.put_pixel(px as u32, py as u32, Rgba([255, 255, 255, alpha]));
+                let away = (pixel_x as f32 + 0.5 - self.centre.0).hypot(pixel_y as f32 + 0.5 - self.centre.1);
+                let glow = (-away * away / (2.0 * self.core * self.core)).exp() + if self.halo > 0.0 { 0.12 * (-away / self.halo).exp() } else { 0.0 };
+                let cover = (self.peak * glow).min(1.0);
+                if cover < 1.0 / 255.0 {
+                    continue;
                 }
+                let shade = self.color.map(|channel| (channel * 255.0).round() as u8);
+                let over = Rgba([shade[0], shade[1], shade[2], (cover * 255.0).round() as u8]);
+                let under = *img.get_pixel(column, row);
+                img.put_pixel(column, row, alpha_over(under, over));
             }
         }
     }
-    img
 }
 
 fn nebula(width: u32, height: u32, color: [u8; 3], density: f32, seed: u64) -> RgbaImage {
@@ -212,7 +241,7 @@ fn nebula(width: u32, height: u32, color: [u8; 3], density: f32, seed: u64) -> R
     for y in 0..height {
         for x in 0..width {
             let n = smooth_noise(x as f32 * scale, y as f32 * scale, seed);
-            let alpha = ((n * density * 200.0) as u8).min(180);
+            let alpha = ((n * density * 100.0) as u8).min(180);
             img.put_pixel(x, y, Rgba([color[0], color[1], color[2], alpha]));
         }
     }

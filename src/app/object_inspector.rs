@@ -7,7 +7,13 @@ use std::path::Path;
 
 use eframe::egui::{self, DragValue, RichText};
 
+use super::combat_inspector::CombatFields;
+use super::ground_inspector::GroundFields;
 use super::fields::Fields;
+use crate::core::marker::{MarkerShapeKind, ObjectBeacon, ObjectMarker};
+use crate::core::orbit::ObjectOrbit;
+use crate::core::ship_flight::{FlightPilotKind, FlightSteeringKind, ObjectFlight, ObjectOrbitHold};
+use super::tractor_inspector::TractorFields;
 use super::shell::ForgeTheme;
 use super::{effect_editor, AssetPreviewTextures, QuartzForgeApp, COLLISION_LAYER_FLAGS};
 use crate::core::quartz_domain::{
@@ -48,16 +54,8 @@ impl QuartzForgeApp {
             return;
         };
         let mut context = InspectorContext { root: self.project_root.as_deref(), status: &mut self.status_line, previews: &mut self.asset_preview_cache, effect_preview: &mut self.effects.preview, scene_size: (canvas.virtual_width, canvas.virtual_height), shaders: &self.project_state.manifest.shaders };
-        let mut changed = Self::identity_section(ui, blueprint);
-        changed |= Fields::section(ui, "Transform", true, |ui| Self::transform_fields(ui, blueprint));
-        changed |= Fields::section(ui, "Appearance", true, |ui| Self::appearance_fields(ui, blueprint, &mut context));
-        changed |= Fields::section(ui, "Particle Effects", !blueprint.particles.is_empty(), |ui| super::effects::EffectForm::attached(ui, &mut blueprint.particles, &effect_names));
-        changed |= Fields::section(ui, "Lighting", false, |ui| Self::lighting_fields(ui, blueprint));
-        changed |= Fields::section(ui, "Physics", true, |ui| Self::physics_fields(ui, blueprint));
-        changed |= Fields::section(ui, "Collision", true, |ui| Self::collision_fields(ui, blueprint));
-        changed |= Fields::section(ui, "Surface and Slopes", false, |ui| Self::surface_fields(ui, blueprint));
-        changed |= Fields::section(ui, "Planet Gravity", false, |ui| Self::planet_fields(ui, blueprint));
-        changed |= Fields::section(ui, "Screen and HUD", false, |ui| Self::screen_fields(ui, blueprint));
+        let mut changed = Self::body_sections(ui, blueprint, &mut context, &effect_names);
+        changed |= Self::system_sections(ui, blueprint, context.shaders);
         changed |= Fields::section(ui, "Code File", false, |ui| {
             Self::source_file_picker(ui, "File", context.root, context.status, &mut blueprint.output_file)
         });
@@ -65,6 +63,69 @@ impl QuartzForgeApp {
             Self::apply_background_snap_if_needed(blueprint, &canvas);
             self.touch_and_refresh_preview();
         }
+    }
+
+    /// The sections for what the object is and how it moves, collides and fights. True when
+    /// anything changed.
+    fn body_sections(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint, context: &mut InspectorContext<'_>, effect_names: &[String]) -> bool {
+        let mut changed = Self::identity_section(ui, blueprint);
+        changed |= Fields::section(ui, "Transform", true, |ui| Self::transform_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Appearance", true, |ui| Self::appearance_fields(ui, blueprint, context));
+        changed |= Fields::section(ui, "Particle Effects", !blueprint.particles.is_empty(), |ui| super::effects::EffectForm::attached(ui, &mut blueprint.particles, effect_names));
+        changed |= Fields::section(ui, "Lighting", false, |ui| Self::lighting_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Physics", true, |ui| Self::physics_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Collision", true, |ui| Self::collision_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Surface and Slopes", false, |ui| Self::surface_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Planet Gravity", false, |ui| Self::planet_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Ship Flight", blueprint.flight.is_some(), |ui| Self::flight_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Orbit (on rails)", blueprint.orbit.is_some(), |ui| Self::orbit_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Zoomed-out Marker", blueprint.marker.is_some(), |ui| Self::marker_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Off-screen Beacon", blueprint.beacon.is_some(), |ui| Self::beacon_fields(ui, blueprint));
+        changed |= Fields::section(ui, "Hull & Shield", blueprint.vitals.is_some(), |ui| CombatFields::vitals(ui, blueprint));
+        changed |= Fields::section(ui, "Gun", blueprint.gun.is_some(), |ui| CombatFields::gun(ui, blueprint));
+        changed |= Fields::section(ui, "Planet Surface", blueprint.surface.is_some(), |ui| GroundFields::surface(ui, blueprint));
+        changed |= Fields::section(ui, "Stands on Ground", blueprint.sand_body.is_some(), |ui| GroundFields::sand_body(ui, blueprint));
+        changed |= Fields::section(ui, "Walker", blueprint.walker.is_some(), |ui| GroundFields::walker(ui, blueprint));
+        changed |= Fields::section(ui, "Drill", blueprint.drill.is_some(), |ui| GroundFields::drill(ui, blueprint));
+        changed |= Fields::section(ui, "Carrier", blueprint.carrier.is_some(), |ui| GroundFields::carrier(ui, blueprint));
+        changed |= Fields::section(ui, "Mooring", blueprint.mooring.is_some(), |ui| GroundFields::mooring(ui, blueprint));
+        changed
+    }
+
+    /// The sections for the engine systems an object may carry, from tractor beams to screen
+    /// placement. True when anything changed.
+    fn system_sections(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint, shaders: &[crate::core::shader_asset::ProjectShaderAsset]) -> bool {
+        let mut changed = Fields::section(ui, "Tractor Beam", blueprint.tractor.is_some(), |ui| super::tractor_inspector::TractorFields::body(ui, blueprint, shaders));
+        changed |= Fields::section(ui, "Deflector", blueprint.deflector.is_some(), |ui| super::deflector_inspector::DeflectorFields::body(ui, blueprint, shaders));
+        changed |= Fields::section(ui, "Tow Line", blueprint.tow.is_some(), |ui| super::tow_inspector::TowFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Beam", blueprint.beam.is_some(), |ui| super::beam_inspector::BeamFields::body(ui, blueprint, shaders));
+        changed |= Fields::section(ui, "Landmark", blueprint.landmark.is_some(), |ui| super::landmark_inspector::LandmarkFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Ruin Card", blueprint.ruin_card.is_some(), |ui| super::landmark_inspector::LandmarkFields::ruin_card(ui, blueprint));
+        changed |= Fields::section(ui, "Night in Shadow", blueprint.umbra.is_some(), |ui| super::umbra_inspector::UmbraFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Cargo Hold", blueprint.cargo.is_some(), |ui| super::cargo_inspector::CargoFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Station", blueprint.station.is_some(), |ui| super::station_inspector::StationFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Raids", blueprint.raids.is_some(), |ui| super::raid_inspector::RaidFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Power", blueprint.power.is_some(), |ui| super::power_inspector::PowerFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Lamp", blueprint.lamp.is_some(), |ui| super::lamp_inspector::LampFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Glow light", blueprint.glow.is_some(), |ui| super::glow_inspector::GlowFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Weather spells", blueprint.weather_spells.is_some(), |ui| super::weather_spell_inspector::WeatherSpellFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Dwellers", blueprint.wakes.is_some(), |ui| super::dweller_inspector::DwellerFields::body(ui, blueprint));
+        let has_life = blueprint.sentry.is_some() || blueprint.allegiance.is_some() || blueprint.haunts.is_some();
+        changed |= Fields::section(ui, "Planet life", has_life, |ui| super::planet_life_inspector::PlanetLifeFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Species and wildlife", blueprint.breed.is_some() || blueprint.roamer.is_some() || blueprint.gait.is_some(), |ui| super::species_inspector::SpeciesFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Jointed arm", blueprint.arm.is_some(), |ui| super::arm_inspector::ArmFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Map", blueprint.chart.is_some(), |ui| super::chart_inspector::ChartFields::chart(ui, blueprint));
+        changed |= Fields::section(ui, "Radar", blueprint.radar.is_some(), |ui| super::chart_inspector::ChartFields::radar(ui, blueprint, shaders));
+        changed |= Fields::section(ui, "World scanner", blueprint.scanner.is_some(), |ui| super::scanner_inspector::ScannerFields::body(ui, blueprint, shaders));
+        changed |= Fields::section(ui, "Hyperdrive", blueprint.hyperdrive.is_some(), |ui| super::hyperdrive_inspector::HyperdriveFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Rig bay", blueprint.rig_bay.is_some(), |ui| super::rig_inspector::RigFields::bay(ui, blueprint));
+        changed |= Fields::section(ui, "Mining rig", blueprint.mining_rig.is_some(), |ui| super::rig_inspector::RigFields::rig(ui, blueprint));
+        changed |= Fields::section(ui, "Bases", blueprint.constructor.is_some() || blueprint.foundation.is_some() || blueprint.outpost_module.is_some(), |ui| super::base_inspector::OutpostFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Guide", blueprint.guide.is_some(), |ui| super::guide_inspector::GuideFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Gas giant", blueprint.gas_giant.is_some() || blueprint.gas_gear.is_some(), |ui| super::gas_giant_inspector::GasGiantFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Solar Flares", blueprint.flare.is_some(), |ui| super::flare_inspector::FlareFields::body(ui, blueprint, shaders));
+        changed |= Fields::section(ui, "Screen and HUD", false, |ui| Self::screen_fields(ui, blueprint));
+        changed
     }
 
     fn identity_section(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
@@ -79,6 +140,9 @@ impl QuartzForgeApp {
             fields.custom("Tags", "Comma separated; events can target every object with a tag", |ui| Self::tags_field(ui, &mut blueprint.tags));
             let roles = [(Role::Placed, "Placed in the scene"), (Role::SpawnTemplate, "Spawn template"), (Role::Background, "Background")];
             fields.choice("Role", "Spawn templates are not placed; actions spawn copies of them", &mut role, &roles);
+            if blueprint.surface.is_some() {
+                fields.check("Template only", "A world kept only to copy found worlds from: never placed or grown, found by travelling; what rides on it goes with it", &mut blueprint.template_only);
+            }
         });
         (blueprint.spawn_only, blueprint.is_background) = (role == Role::SpawnTemplate, role == Role::Background);
         ui.add_space(4.0);
@@ -257,7 +321,7 @@ impl QuartzForgeApp {
             _ => names.join(", ").to_lowercase(),
         };
         let mut changed = false;
-        egui::ComboBox::from_id_salt(ui.id().with(bits as *const u32 as usize)).selected_text(summary).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt(ui.id().with(std::ptr::from_ref::<u32>(bits) as usize)).selected_text(summary).show_ui(ui, |ui| {
             ui.horizontal(|ui| {
                 if ui.button("All").clicked() {
                     *bits = u32::MAX;
@@ -329,6 +393,125 @@ impl QuartzForgeApp {
                 fields.ranged("Threshold", "", &mut advanced.auto_align_threshold, 0.0..=1.0);
                 fields.ranged("Min depth", "", &mut advanced.auto_align_min_depth, 0.0..=1.0);
             }
+        })
+    }
+
+    fn flight_fields(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
+        let pilots = [(FlightPilotKind::Player, "Player keys"), (FlightPilotKind::Manual, "Actions / logic"), (FlightPilotKind::Dogfight, "AI dogfighter")];
+        Fields::grid(ui, "object_flight", |fields| {
+            let mut ship = blueprint.flight.is_some();
+            fields.check("Ship", "Flies under its own thrust: thrust along its nose (drawn pointing up), turn, strafe, boost", &mut ship);
+            if ship != blueprint.flight.is_some() {
+                blueprint.flight = ship.then(ObjectFlight::default);
+                if ship {
+                    let advanced = &mut blueprint.advanced;
+                    (advanced.resistance_x, advanced.resistance_y) = (1.0, 1.0);
+                }
+            }
+            let Some(flight) = &mut blueprint.flight else { return };
+            fields.choice("Pilot", "Player: W/S thrust, A/D turn, Q/E strafe, Shift boost, X assist", &mut flight.pilot, &pilots);
+            fields.ranged("Thrust", "Forward push, world units per second squared", &mut flight.thrust, 0.0..=5000.0);
+            fields.ranged("Reverse", "Braking and backing push", &mut flight.reverse, 0.0..=5000.0);
+            fields.ranged("Strafe", "Sideways push; also what the assist cancels drift with", &mut flight.strafe, 0.0..=5000.0);
+            fields.ranged("Turn rate", "Top turn, degrees per second", &mut flight.turn_rate, 0.0..=1440.0);
+            fields.ranged("Turn accel", "How fast it reaches the turn rate, degrees per second squared", &mut flight.turn_accel, 0.0..=10000.0);
+            fields.ranged("Boost", "Thrust multiplier while boosting", &mut flight.boost, 1.0..=10.0);
+            let steerings = [(FlightSteeringKind::Turn, "Turn and thrust"), (FlightSteeringKind::Point, "Point the way")];
+            fields.choice("Steering", "Turn and thrust: left/right turn, up/down thrust. Point the way: the ship turns and thrusts toward the stick or keys", &mut flight.handling.steering, &steerings);
+            fields.check("Assist on", "Starts with the flight assist (dampeners): cancels drift and brakes to a stop beside the body it orbits", &mut flight.handling.assist);
+            fields.ranged("Assist speed cap", "The assist will not thrust past this speed; 0 means none", &mut flight.handling.assist_cap, 0.0..=20000.0);
+            fields.ranged("Safe speed", "The flight computer holds thrust at this speed and says so; braking still works; 0 means none", &mut flight.handling.safe_speed, 0.0..=20000.0);
+            fields.ranged("Alert speed", "While an alert stands (hostiles near, a find) the flight computer brakes to this speed; 0 means none", &mut flight.handling.alert_speed, 0.0..=20000.0);
+            fields.ranged("Path ahead", "Seconds of predicted path drawn ahead of the ship (holding its controls); 0 draws none", &mut flight.path.seconds, 0.0..=120.0);
+            Self::orbit_hold_fields(fields, flight);
+            Self::nozzle_fields(fields, flight);
+            if flight.pilot == FlightPilotKind::Dogfight {
+                CombatFields::dogfight(fields, &mut flight.dogfight);
+            }
+        })
+    }
+
+    fn nozzle_fields(fields: &mut Fields<'_>, flight: &mut ObjectFlight) {
+        fields.custom("Nozzles", "Where its engine flames leave: across and down from its middle with its nose up, and the width, world units. A built design places its own; with none, one burns at its tail", |ui| {
+            let before = flight.nozzles.clone();
+            ui.vertical(|ui| {
+                flight.nozzles.retain_mut(|nozzle| ui.horizontal(|ui| Self::keeps_nozzle(ui, nozzle)).inner);
+                if ui.small_button("Add nozzle").clicked() {
+                    flight.nozzles.push([0.0, 40.0, 12.0]);
+                }
+            });
+            before != flight.nozzles
+        });
+    }
+
+    /// One nozzle's row; false once its remove button is clicked.
+    fn keeps_nozzle(ui: &mut egui::Ui, nozzle: &mut [f32; 3]) -> bool {
+        for value in nozzle {
+            ui.add(egui::DragValue::new(value).speed(0.5));
+        }
+        !ui.small_button("Remove").clicked()
+    }
+
+    fn orbit_hold_fields(fields: &mut Fields<'_>, flight: &mut ObjectFlight) {
+        let mut autopilot = flight.orbit_hold.is_some();
+        fields.check("Orbit autopilot", "A tap of its key near a planet flies onto a circular orbit and parks there on rails; any thrust takes over", &mut autopilot);
+        if autopilot != flight.orbit_hold.is_some() {
+            flight.orbit_hold = autopilot.then(ObjectOrbitHold::default);
+        }
+        let Some(hold) = flight.orbit_hold.as_mut() else { return };
+        fields.ranged("Orbit height", "Least height of the orbit above the surface or the top of the air, world units", &mut hold.height, 0.0..=20000.0);
+        TractorFields::names(fields, "Orbit keys", "Key names that start or end it, separated by commas", &mut hold.keys);
+    }
+
+    fn orbit_fields(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
+        Fields::grid(ui, "object_orbit", |fields| {
+            let mut on_rails = blueprint.orbit.is_some();
+            fields.check("On rails", "Goes round another object on a fixed circle for ever: planets and moons", &mut on_rails);
+            if on_rails != blueprint.orbit.is_some() {
+                blueprint.orbit = on_rails.then(ObjectOrbit::default);
+            }
+            let Some(orbit) = &mut blueprint.orbit else { return };
+            fields.text("Around", "Id of the object it circles (a moon names its planet)", &mut orbit.around);
+            fields.number("Radius", "World units from that object's centre", &mut orbit.radius, 10.0);
+            fields.number("Period", "Seconds per turn; 0 holds it still", &mut orbit.period, 1.0);
+            fields.ranged("Start angle", "Degrees from the right, counter-clockwise", &mut orbit.angle, -360.0..=360.0);
+            fields.check("Clockwise", "", &mut orbit.clockwise);
+            fields.check("Orbit ring", "Draw the circle as a line once the body is small on screen", &mut orbit.ring);
+            if orbit.ring {
+                fields.ranged("Ring below", "Fades in once the body draws smaller than this many screen pixels", &mut orbit.ring_below, 2.0..=256.0);
+                fields.color("Ring colour", &mut orbit.ring_color);
+            }
+        })
+    }
+
+    fn marker_fields(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
+        let shapes = [(MarkerShapeKind::Chevron, "Chevron (heading)"), (MarkerShapeKind::Diamond, "Diamond"), (MarkerShapeKind::Ring, "Ring")];
+        Fields::grid(ui, "object_marker", |fields| {
+            let mut shown = blueprint.marker.is_some();
+            fields.check("Marker", "Drawn a fixed size on screen in its place once zoomed out too far to see it", &mut shown);
+            if shown != blueprint.marker.is_some() {
+                blueprint.marker = shown.then(ObjectMarker::default);
+            }
+            let Some(marker) = &mut blueprint.marker else { return };
+            fields.choice("Shape", "", &mut marker.shape, &shapes);
+            fields.ranged("Size", "Screen pixels across", &mut marker.size, 4.0..=64.0);
+            fields.ranged("Below", "Shown once the object draws smaller than this many screen pixels", &mut marker.below, 1.0..=128.0);
+        })
+    }
+
+    fn beacon_fields(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
+        Fields::grid(ui, "object_beacon", |fields| {
+            let mut shown = blueprint.beacon.is_some();
+            fields.check("Beacon", "An arrow at the screen's edge toward it while it is out of view, with its distance", &mut shown);
+            if shown != blueprint.beacon.is_some() {
+                blueprint.beacon = shown.then(ObjectBeacon::default);
+            }
+            let Some(beacon) = &mut blueprint.beacon else { return };
+            fields.color("Colour", &mut beacon.color);
+            fields.ranged("Size", "Virtual screen units across the arrow", &mut beacon.size, 8.0..=200.0);
+            fields.ranged("Inset", "Virtual screen units from the screen's edge", &mut beacon.inset, 0.0..=400.0);
+            fields.ranged("Distance unit", "World units per metre shown; 0 hides the distance", &mut beacon.distance_unit, 0.0..=100.0);
+            fields.check("Hide while driven", "Hidden while the player controls it", &mut beacon.hide_while_controlled);
         })
     }
 
@@ -409,7 +592,7 @@ impl QuartzForgeApp {
     }
 
     fn thumbnail(ui: &mut egui::Ui, context: &mut InspectorContext<'_>, relative: &str, side: f32) -> egui::Response {
-        let size = egui::vec2(side, side);
+        let square = egui::vec2(side, side);
         let texture = context.root.filter(|_| !relative.is_empty()).and_then(|root| {
             let path = root.join(relative);
             let key = path.to_string_lossy().replace('\\', "/");
@@ -422,10 +605,10 @@ impl QuartzForgeApp {
                 AssetPreviewTextures::Animated(frames) => frames.first().map(egui::TextureHandle::id),
             }
         });
-        let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(square, egui::Sense::hover());
         ui.painter().rect_filled(rect, 4.0, ForgeTheme::CANVAS);
         if let Some(texture) = texture {
-            egui::Image::new((texture, size)).maintain_aspect_ratio(true).paint_at(ui, rect.shrink(3.0));
+            egui::Image::new((texture, square)).maintain_aspect_ratio(true).paint_at(ui, rect.shrink(3.0));
         }
         ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(1.0, ForgeTheme::BORDER), egui::StrokeKind::Inside);
         response
@@ -433,7 +616,7 @@ impl QuartzForgeApp {
 
     fn import_image(context: &mut InspectorContext<'_>) -> Option<String> {
         let Some(root) = context.root else {
-            *context.status = "Open or create a project before importing images.".to_owned();
+            "Open or create a project before importing images.".clone_into(context.status);
             return None;
         };
         let file = rfd::FileDialog::new().set_title("Import an image").add_filter("Image or GIF", &["png", "jpg", "jpeg", "bmp", "webp", "gif"]).pick_file()?;

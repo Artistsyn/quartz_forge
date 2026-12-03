@@ -212,6 +212,9 @@ fn call_tool(paths: &WorkspacePaths, tool_name: &str, args: Value) -> Result<Val
     if let Some(answer) = crate::mcp_shaders::ShaderTools::call(tool_name, &args, data_root.as_deref()) {
         return answer.map(|report| json!({ "tool": tool_name, "report": report }));
     }
+    if let Some(answer) = crate::mcp_render::RenderTools::call(tool_name, &args, data_root.as_deref()) {
+        return answer.map(|report| json!({ "tool": tool_name, "report": report }));
+    }
     if let Some(answer) = crate::mcp_data::DataTools::call(tool_name, &args, data_root) {
         return answer.map(|report| json!({ "tool": tool_name, "report": report }));
     }
@@ -395,6 +398,7 @@ fn tool_list() -> Vec<ToolInfo> {
         .chain(crate::mcp_gaps::GapTools::definitions())
         .chain(crate::mcp_effects::EffectTools::definitions())
         .chain(crate::mcp_shaders::ShaderTools::definitions())
+        .chain(crate::mcp_render::RenderTools::definitions())
         .map(|(name, description, input_schema)| ToolInfo { name, description, input_schema });
     let mut tools = vec![
         ToolInfo {

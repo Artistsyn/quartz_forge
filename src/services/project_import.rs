@@ -396,6 +396,144 @@ fn parse_object_followup_expr(
                     "shadow_outline" if expr_to_bool(&assign.right).ok() == Some(true) => {
                         object.shadow_shape = crate::core::quartz_domain::ShadowShapeSpec::Outline;
                     }
+                    "flight" => {
+                        object.flight = crate::services::codegen_motion::MotionCodegen::read_flight(&assign.right);
+                    }
+                    "orbit" => {
+                        object.orbit = crate::services::codegen_motion::MotionCodegen::read_orbit(&assign.right);
+                    }
+                    "marker" => {
+                        object.marker = crate::services::codegen_motion::MotionCodegen::read_marker(&assign.right);
+                    }
+                    "vitals" => {
+                        object.vitals = crate::services::codegen_combat::CombatCodegen::read_vitals(&assign.right, [object.x, object.y]);
+                    }
+                    "gun" => {
+                        object.gun = crate::services::codegen_combat::CombatCodegen::read_gun(&assign.right);
+                    }
+                    "sand_body" => {
+                        object.sand_body = crate::services::codegen_ground::GroundCodegen::read_sand_body(&assign.right, [object.w, object.h]);
+                    }
+                    "walker" => {
+                        object.walker = crate::services::codegen_ground::GroundCodegen::read_walker(&assign.right);
+                    }
+                    "drill" => {
+                        object.drill = crate::services::codegen_ground::GroundCodegen::read_drill(&assign.right);
+                    }
+                    "carrier" => {
+                        object.carrier = crate::services::codegen_ground::GroundCodegen::read_carrier(&assign.right);
+                    }
+                    "mooring" => {
+                        object.mooring = crate::services::codegen_ground::GroundCodegen::read_mooring(&assign.right);
+                    }
+                    "tractor" => {
+                        object.tractor = crate::services::codegen_tractor::TractorCodegen::read_tractor(&assign.right);
+                    }
+                    "deflector" => {
+                        object.deflector = crate::services::codegen_deflector::DeflectorCodegen::read_deflector(&assign.right);
+                    }
+                    "tow" => {
+                        object.tow = crate::services::codegen_tow::TowCodegen::read_tow(&assign.right);
+                    }
+                    "beam" => {
+                        object.beam = crate::services::codegen_beam::BeamCodegen::read_beam(&assign.right);
+                    }
+                    "landmark" => {
+                        object.landmark = crate::services::codegen_landmark::LandmarkCodegen::read_landmark(&assign.right);
+                    }
+                    "gas_giant" => {
+                        object.gas_giant = crate::services::codegen_gas_giant::GasGiantCodegen::read_giant(&assign.right);
+                    }
+                    "gas_gear" => {
+                        object.gas_gear = crate::services::codegen_gas_giant::GasGiantCodegen::read_gear(&assign.right);
+                    }
+                    "flare" => {
+                        object.flare = crate::services::codegen_flare::FlareCodegen::read_flare(&assign.right);
+                    }
+                    "ruin_card" => {
+                        object.ruin_card = crate::services::codegen_landmark::LandmarkCodegen::read_ruin_card(&assign.right);
+                    }
+                    "umbra" => {
+                        object.umbra = crate::services::codegen_umbra::UmbraCodegen::read_umbra(&assign.right);
+                    }
+                    "cargo" => {
+                        object.cargo = crate::services::codegen_cargo::CargoCodegen::read_cargo(&assign.right);
+                    }
+                    "station" => {
+                        object.station = crate::services::codegen_station::StationCodegen::read_station(&assign.right);
+                    }
+                    "raids" => {
+                        object.raids = crate::services::codegen_raid::RaidCodegen::read_raids(&assign.right);
+                    }
+                    "power" => {
+                        object.power = crate::services::codegen_power::PowerCodegen::read_power(&assign.right);
+                    }
+                    "lamp" => {
+                        object.lamp = crate::services::codegen_lamp::LampCodegen::read_lamp(&assign.right);
+                    }
+                    "glow" => {
+                        object.glow = crate::services::codegen_glow::GlowCodegen::read_glow(&assign.right);
+                    }
+                    "weather" => {
+                        object.weather_spells = crate::services::codegen_weather_spell::WeatherSpellCodegen::read_spells(&assign.right);
+                    }
+                    "wakes" => {
+                        object.wakes = crate::services::codegen_dweller::DwellerCodegen::read_wakes(&assign.right);
+                    }
+                    "sentry" => {
+                        object.sentry = crate::services::codegen_planet_life::PlanetLifeCodegen::read_sentry(&assign.right);
+                    }
+                    "allegiance" => {
+                        object.allegiance = crate::services::codegen_planet_life::PlanetLifeCodegen::read_allegiance(&assign.right);
+                    }
+                    "haunts" => {
+                        object.haunts = crate::services::codegen_planet_life::PlanetLifeCodegen::read_haunts(&assign.right);
+                    }
+                    "breed" => {
+                        object.breed = crate::services::codegen_species::SpeciesCodegen::read_breed(&assign.right);
+                    }
+                    "roamer" => {
+                        object.roamer = crate::services::codegen_species::SpeciesCodegen::read_roamer(&assign.right);
+                    }
+                    "gait" => {
+                        object.gait = crate::services::codegen_gait::GaitCodegen::read_gait(&assign.right);
+                    }
+                    "arm" => {
+                        object.arm = crate::services::codegen_arm::ArmCodegen::read_arm(&assign.right);
+                    }
+                    "constructor" => {
+                        object.constructor = crate::services::codegen_base::OutpostCodegen::read_constructor(&assign.right);
+                    }
+                    "foundation" => {
+                        object.foundation = crate::services::codegen_base::OutpostCodegen::read_foundation(&assign.right);
+                    }
+                    "outpost_module" => {
+                        object.outpost_module = crate::services::codegen_base::OutpostCodegen::read_outpost_module(&assign.right);
+                    }
+                    "chart" => {
+                        object.chart = crate::services::codegen_chart::ChartCodegen::read_chart(&assign.right, &object.name);
+                    }
+                    "radar" => {
+                        object.radar = crate::services::codegen_chart::ChartCodegen::read_radar(&assign.right);
+                    }
+                    "scanner" => {
+                        object.scanner = crate::services::codegen_scanner::ScannerCodegen::read_scanner(&assign.right);
+                    }
+                    "hyperdrive" => {
+                        object.hyperdrive = crate::services::codegen_hyperdrive::HyperdriveCodegen::read_hyperdrive(&assign.right);
+                    }
+                    "rig_bay" => {
+                        object.rig_bay = crate::services::codegen_rig::RigCodegen::read_rig_bay(&assign.right);
+                    }
+                    "mining_rig" => {
+                        object.mining_rig = crate::services::codegen_rig::RigCodegen::read_mining_rig(&assign.right);
+                    }
+                    "guide" => {
+                        object.guide = crate::services::codegen_guide::GuideCodegen::read_guide(&assign.right);
+                    }
+                    "beacon" => {
+                        object.beacon = crate::services::codegen_ground::GroundCodegen::read_beacon(&assign.right);
+                    }
                     _ => {}
                 }
             }
@@ -415,12 +553,34 @@ fn parse_object_followup_expr(
             }
             return Ok(());
         }
+        if method == "shelve_template" && expr_ident_name(&call.receiver).as_deref() == Some("canvas") {
+            if let Some(object) = call.args.first().and_then(expr_ident_name).and_then(|var_name| built.get_mut(&var_name)) {
+                object.template_only = true;
+            }
+            return Ok(());
+        }
+        if matches!(method.as_str(), "add_surface" | "shelve_template_ground") && expr_ident_name(&call.receiver).as_deref() == Some("canvas") {
+            if let Some(id) = call.args.first().and_then(extract_string_literal)
+                && let Some(object) = built.values_mut().find(|object| object.id == id)
+            {
+                object.surface = call.args.get(1).and_then(crate::services::codegen_ground::GroundCodegen::read_surface);
+            }
+            return Ok(());
+        }
         if method == "set_project_effect" {
             if let Some(var_name) = expr_ident_name(&call.receiver)
                 && let Some(object) = built.get_mut(&var_name)
             {
                 let args: Vec<&Expr> = call.args.iter().collect();
                 object.effect = crate::core::shader_asset::ProjectEffectChoice::from_call_args(&args, object.w, object.h);
+            }
+            return Ok(());
+        }
+        if method == "set_normal_map" {
+            if let Some(var_name) = expr_ident_name(&call.receiver)
+                && let Some(object) = built.get_mut(&var_name)
+            {
+                object.normal_map_path = call.args.first().and_then(asset_path_from_bytes_expr).unwrap_or_default();
             }
             return Ok(());
         }
@@ -761,6 +921,70 @@ fn import_custom_blocks_from_ast(
                     scene.camera = camera;
                     updated += 1;
                 }
+            }
+            if let Some(touch) = crate::services::codegen_touch::TouchCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.touch = Some(touch);
+                updated += 1;
+            }
+            if let Some(pause) = crate::services::codegen_touch::TouchCodegen::read_pause(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.pause = Some(pause);
+                updated += 1;
+            }
+            if let Some(decor) = crate::services::codegen_decor::DecorCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.decor = Some(decor);
+                updated += 1;
+            }
+            if let Some(galaxy) = crate::services::codegen_galaxy::GalaxyCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.galaxy = Some(galaxy);
+                updated += 1;
+            }
+            if let Some(shipyard) = crate::services::codegen_shipyard::ShipyardCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.shipyard = Some(shipyard);
+                updated += 1;
+            }
+            if let Some(mark) = crate::services::codegen_hostile_mark::HostileMarkCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.hostile_mark = Some(mark);
+                updated += 1;
+            }
+            if let Some(look) = crate::services::codegen_hyperspace::HyperspaceCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.hyperspace_look = Some(look);
+                updated += 1;
+            }
+            if let Some(sounds) = crate::services::codegen_sound::SoundCodegen::read(func) {
+                state.manifest.sounds = sounds;
+                updated += 1;
+            }
+            if let Some(screens) = crate::services::codegen_screens::ScreensCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.screens = Some(screens);
+                updated += 1;
+            }
+            if let Some(asteroids) = crate::services::codegen_asteroids::AsteroidCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.asteroids = Some(asteroids);
+                updated += 1;
+            }
+            if let Some(scene) = state.manifest.scenes.get_mut(scene_index) {
+                let (controls, flames) = (crate::services::codegen_ship_look::ShipLookCodegen::read_controls(func), crate::services::codegen_ship_look::ShipLookCodegen::read_flames(func));
+                updated += usize::from(controls.is_some()) + usize::from(flames.is_some());
+                scene.ship_controls = controls.or(scene.ship_controls);
+                scene.engine_flames = flames.or(scene.engine_flames.take());
             }
             // SYNFUL: real-time lighting + GPU post-fx blocks import
             // structurally so they survive the roundtrip and stay editable.
@@ -1115,6 +1339,14 @@ fn import_scene_canvas_from_setup_scene(
                     && quality != scene.canvas.crystalline_quality
                 {
                     scene.canvas.crystalline_quality = quality;
+                    changed = true;
+                }
+            }
+            "set_pixel_art" => {
+                if let Some(on) = crate::services::codegen_pixel_art::PixelArtCodegen::read_setting(call)
+                    && on != scene.canvas.pixel_art
+                {
+                    scene.canvas.pixel_art = on;
                     changed = true;
                 }
             }
@@ -4807,8 +5039,16 @@ mod roundtrip_fixed_point_tests {
             scene.camera = CameraSpec {
                 follow_enabled: true,
                 follow_target: QuartzTargetRef::Name("player".to_owned()),
+                follow_lerp: 0.06,
                 initial_zoom: 1.5,
                 smooth_initial_zoom: false,
+                zoom_range: [0.02, 4.0],
+                player_zoom: true,
+                bounded: false,
+                roll_to_ground: false,
+                altitude_zoom: Some(crate::core::project::AltitudeZoomSpec { ground: 2.5, space: 0.2, height: 1.5 }),
+                attention_zoom: Some(crate::core::project::AttentionZoomSpec { hostile_reach: 1200.0, fight_view: 380.0, frame_for: 2.5 }),
+                ..CameraSpec::default()
             };
             scene.background = BackgroundSpec {
                 enabled: true,
@@ -4842,6 +5082,10 @@ mod roundtrip_fixed_point_tests {
         // Generate the real file, then import it into a fresh project.
         let source = build_scene_source(&state, 0);
         std::fs::write(root.join(rel), &source).unwrap();
+        assert!(source.contains("cam.lerp_speed = 0.06"), "the follow ease is written");
+        let started = source.find("canvas.center_camera_on_target()").expect("a followed camera starts on its target");
+        // After its target exists (the background object is added later and is never the target).
+        assert!(source.find("add_game_object(\"player\"").is_none_or(|added| added < started), "after the target exists");
 
         let mut imported = EditorProjectState::new("cambg".to_owned());
         imported.manifest.scenes[0].source_file = rel.to_owned();
@@ -4866,10 +5110,106 @@ mod roundtrip_fixed_point_tests {
         );
         // No duplicated raw camera/background code in setup_runtime.
         let leaked = got.custom_code_blocks.iter().any(|b| {
-            b.code.contains("camera_mut") || b.code.contains("LayeredBackground")
+            b.code.contains("camera_mut") || b.code.contains("center_camera_on_target") || b.code.contains("LayeredBackground")
         });
         assert!(!leaked, "camera/background leaked into raw setup_runtime code");
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Combat and planet ground survive generate -> import whole, and none of their generated
+    /// lines is also copied into raw setup code.
+    #[test]
+    fn combat_and_ground_survive_full_roundtrip() {
+        use crate::core::combat::{ObjectGun, ObjectVitals};
+        use crate::core::ground::{ObjectCarrier, ObjectDrill, ObjectSandBody, ObjectSurface, ObjectWalker};
+        use crate::core::marker::ObjectBeacon;
+        use crate::core::quartz_domain::QuartzObjectBlueprint;
+        use crate::services::project_sync::build_scene_source;
+
+        let root = temp_root("ground_rt");
+        std::fs::create_dir_all(root.join("src/scenes")).unwrap();
+        let rel = "src/scenes/main_scene.rs";
+        let mut state = EditorProjectState::new("groundrt".to_owned());
+        state.manifest.scenes[0].source_file = rel.to_owned();
+        let mut ship = QuartzObjectBlueprint::new("ship".into(), "ship".into());
+        ship.vitals = Some(ObjectVitals { hull: 90.0, side: 1, ..ObjectVitals::default() });
+        ship.gun = Some(ObjectGun::default());
+        ship.sand_body = Some(ObjectSandBody { size: Some([20.0, 24.0]), ..ObjectSandBody::default() });
+        ship.carrier = Some(ObjectCarrier { craft: "mech".into(), drop_offset: [30.0, 0.0], board_range: 80.0, mend_time: 60.0, deploy_zoom: Some(6.0) });
+        let mut mech = QuartzObjectBlueprint::new("mech".into(), "mech".into());
+        mech.sand_body = Some(ObjectSandBody::default());
+        mech.walker = Some(ObjectWalker::default());
+        mech.drill = Some(ObjectDrill { arm: [12.0, 4.0], ..ObjectDrill::default() });
+        let mut ground = QuartzObjectBlueprint::new("ground".into(), "ground".into());
+        (ground.x, ground.y) = (0.0, 50_000.0);
+        ground.surface = Some(ObjectSurface::default());
+        let mut planet = QuartzObjectBlueprint::new("planet".into(), "planet".into());
+        planet.beacon = Some(ObjectBeacon { size: 48.0, ..ObjectBeacon::default() });
+        state.manifest.scenes[0].objects = vec![ship, mech, ground, planet];
+
+        let source = build_scene_source(&state, 0);
+        std::fs::write(root.join(rel), &source).unwrap();
+        assert!(source.contains("canvas.add_surface(\"ground\""), "the surface is placed");
+        let mut imported = EditorProjectState::new("groundrt".to_owned());
+        imported.manifest.scenes[0].source_file = rel.to_owned();
+        import_files_into_state(&mut imported, &root, &[rel.to_owned()], true).unwrap();
+
+        let original = &state.manifest.scenes[0].objects;
+        let read = &imported.manifest.scenes[0].objects;
+        for wanted in original {
+            let got = read.iter().find(|object| object.id == wanted.id).unwrap_or_else(|| panic!("`{}` imported", wanted.id));
+            assert_eq!((&got.vitals, &got.gun, &got.sand_body), (&wanted.vitals, &wanted.gun, &wanted.sand_body), "{}", wanted.id);
+            assert_eq!((&got.walker, &got.drill, &got.carrier), (&wanted.walker, &wanted.drill, &wanted.carrier), "{}", wanted.id);
+            assert_eq!((&got.surface, &got.beacon), (&wanted.surface, &wanted.beacon), "{}", wanted.id);
+        }
+        let leaked = imported.manifest.scenes[0].custom_code_blocks.iter().find(|block| {
+            ["vitals", "gun =", "sand_body", "walker", "drill", "carrier", "beacon", "add_surface"].iter().any(|word| block.code.contains(word))
+        });
+        assert!(leaked.is_none(), "combat or ground code leaked into raw setup code: {:?}", leaked.map(|block| &block.code));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A template-only world (kept, never placed) and its snowfall's weather spells survive
+    /// generate -> import: the world is shelved with its recipe-only ground, nothing leaks into
+    /// raw setup code, and a regenerated file is identical.
+    #[test]
+    fn a_template_only_world_and_weather_spells_survive_full_roundtrip() {
+        use crate::core::ground::ObjectSurface;
+        use crate::core::quartz_domain::QuartzObjectBlueprint;
+        use crate::core::weather_spell::ObjectWeatherSpells;
+        use crate::services::project_sync::build_scene_source;
+
+        let root = temp_root("template_rt");
+        std::fs::create_dir_all(root.join("src/scenes")).unwrap();
+        let rel = "src/scenes/main_scene.rs";
+        let mut state = EditorProjectState::new("templatert".to_owned());
+        state.manifest.scenes[0].source_file = rel.to_owned();
+        let mut rime = QuartzObjectBlueprint::new("rime".into(), "rime".into());
+        rime.template_only = true;
+        rime.surface = Some(ObjectSurface::default());
+        let mut snow = QuartzObjectBlueprint::new("rime_snow".into(), "rime_snow".into());
+        snow.weather_spells = Some(ObjectWeatherSpells { period: 200.0, share: 0.35, fade: 15.0 });
+        let verdant = QuartzObjectBlueprint::new("verdant".into(), "verdant".into());
+        // Import lists objects by id, so the regenerated file matches only in that order.
+        state.manifest.scenes[0].objects = vec![rime, snow, verdant];
+
+        let source = build_scene_source(&state, 0);
+        assert!(source.contains("canvas.shelve_template(rime);") && !source.contains("add_game_object(\"rime\""), "the world is kept, not placed");
+        assert!(source.contains("canvas.shelve_template_ground(\"rime\", quartz::surface::SandSurface::recipe_only("), "its ground is kept as a recipe");
+        assert!(source.contains("add_game_object(\"verdant\""), "other worlds are placed");
+        std::fs::write(root.join(rel), &source).unwrap();
+        let mut imported = EditorProjectState::new("templatert".to_owned());
+        imported.manifest.scenes[0].source_file = rel.to_owned();
+        import_files_into_state(&mut imported, &root, &[rel.to_owned()], true).unwrap();
+        let read = &imported.manifest.scenes[0].objects;
+        for wanted in &state.manifest.scenes[0].objects {
+            let got = read.iter().find(|object| object.id == wanted.id).unwrap_or_else(|| panic!("`{}` imported", wanted.id));
+            assert_eq!((got.template_only, &got.surface, &got.weather_spells), (wanted.template_only, &wanted.surface, &wanted.weather_spells), "{}", wanted.id);
+        }
+        let leaked = imported.manifest.scenes[0].custom_code_blocks.iter().find(|block| ["shelve", "weather"].iter().any(|word| block.code.contains(word)));
+        assert!(leaked.is_none(), "template or weather code leaked into raw setup code: {:?}", leaked.map(|block| &block.code));
+        assert_eq!(build_scene_source(&imported, 0), source, "regenerates the same file");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -5129,6 +5469,37 @@ mod roundtrip_fixed_point_tests {
         });
         assert!(!leaked, "lighting/post-fx leaked into raw setup_runtime code");
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A project shader effect's pictures, the third included, survive generate and import.
+    #[test]
+    fn a_project_effects_third_picture_survives_roundtrip() {
+        use crate::services::project_sync::build_scene_source;
+
+        let root = temp_root("third_picture");
+        std::fs::create_dir_all(root.join("src/scenes")).unwrap();
+        let rel = "src/scenes/main_scene.rs";
+        let mut state = EditorProjectState::new("third".to_owned());
+        state.manifest.scenes[0].source_file = rel.to_owned();
+        let mut choice = crate::core::shader_asset::ProjectShaderAsset::layered("glow").choice();
+        choice.image = "assets/clouds.png".to_owned();
+        choice.third_image = "assets/puffs.png".to_owned();
+        let mut orb = crate::core::quartz_domain::QuartzObjectBlueprint::new("orb".to_owned(), "orb".to_owned());
+        orb.effect = Some(crate::core::object_effect::ObjectEffectSpec { rgb: [200, 220, 255], project: Some(choice.clone()), ..Default::default() });
+        state.manifest.scenes[0].objects.push(orb);
+
+        let source = build_scene_source(&state, 0);
+        assert!(source.contains("third: Some("), "the third picture is built into the game: {source}");
+        std::fs::write(root.join(rel), &source).unwrap();
+        let mut imported = EditorProjectState::new("third".to_owned());
+        imported.manifest.scenes[0].source_file = rel.to_owned();
+        import_files_into_state(&mut imported, &root, &[rel.to_owned()], true).unwrap();
+        let got = imported.manifest.scenes[0].objects.iter().find(|object| object.id == "orb").expect("orb must import");
+        let got = got.effect.as_ref().and_then(|effect| effect.project.as_ref()).expect("its project effect must import");
+        assert_eq!((got.image.as_str(), got.third_image.as_str()), ("assets/clouds.png", "assets/puffs.png"));
+        let effect_line = |text: &str| text.lines().find(|line| line.contains("set_project_effect")).map(str::to_owned);
+        assert_eq!(effect_line(&build_scene_source(&imported, 0)), effect_line(&source), "the effect regenerates unchanged");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -7514,7 +7885,7 @@ fn is_background_stmt(stmt: &Stmt, bg_id: Option<&str>) -> bool {
             }
             false
         }
-        // The PathForge background's `<id>.unlit = true;`.
+        // The background object's `<id>.unlit = true;` (layered and PathForge alike).
         Stmt::Expr(Expr::Assign(a), _) => {
             matches!(a.left.as_ref(), Expr::Field(f) if expr_ident_name(&f.base).as_deref() == Some(id)
                 && matches!(&f.member, syn::Member::Named(m) if m == "unlit"))
@@ -7562,6 +7933,11 @@ fn extract_camera_spec(func: &ItemFn) -> Option<crate::core::project::CameraSpec
         let mut spec = crate::core::project::CameraSpec::default();
         let mut found_any = false;
         for inner in &if_expr.then_branch.stmts {
+            if let Some(lerp) = CameraBlockAssignment::follow_lerp(inner) {
+                spec.follow_lerp = lerp;
+                found_any = true;
+                continue;
+            }
             let call = match inner {
                 Stmt::Expr(Expr::MethodCall(c), _) => c,
                 _ => continue,
@@ -7586,6 +7962,33 @@ fn extract_camera_spec(func: &ItemFn) -> Option<crate::core::project::CameraSpec
                         found_any = true;
                     }
                 }
+                "set_zoom_range" => {
+                    let range: Vec<f32> = call.args.iter().filter_map(|e| expr_to_f32(e).ok()).collect();
+                    if let [low, high] = range[..] {
+                        spec.zoom_range = [low, high];
+                        found_any = true;
+                    }
+                }
+                "set_bounded" => {
+                    spec.bounded = call.args.first().and_then(|e| expr_to_bool(e).ok()).unwrap_or(true);
+                    found_any = true;
+                }
+                "set_zoom_controls" => {
+                    spec.player_zoom = matches!(call.args.first(), Some(Expr::Call(ExprCall { func, .. })) if path_last_ident(func).as_deref() == Some("Some"));
+                    found_any = true;
+                }
+                "set_roll_to_ground" => {
+                    spec.roll_to_ground = call.args.first().and_then(|e| expr_to_bool(e).ok()).unwrap_or(true);
+                    found_any = true;
+                }
+                "set_altitude_zoom" => {
+                    spec.altitude_zoom = altitude_zoom_spec(call.args.first());
+                    found_any = true;
+                }
+                "set_attention_zoom" => {
+                    spec.attention_zoom = AttentionZoomCall::read(call.args.first());
+                    found_any = true;
+                }
                 _ => {}
             }
         }
@@ -7594,6 +7997,34 @@ fn extract_camera_spec(func: &ItemFn) -> Option<crate::core::project::CameraSpec
         }
     }
     None
+}
+
+/// Reads a generated camera's attention zoom back into its spec.
+struct AttentionZoomCall;
+
+impl AttentionZoomCall {
+    /// The attention zoom a generated `Some(quartz::attention_zoom::AttentionZoom::new(reach,
+    /// fight_view, frame_for))` holds; the older form without a fight view reads with the default.
+    fn read(arg: Option<&Expr>) -> Option<crate::core::project::AttentionZoomSpec> {
+        let Some(Expr::Call(some)) = arg else { return None };
+        let Some(Expr::Call(new)) = some.args.first() else { return None };
+        let numbers: Vec<f32> = new.args.iter().filter_map(|e| expr_to_f32(e).ok()).collect();
+        let defaults = crate::core::project::AttentionZoomSpec::default();
+        match numbers[..] {
+            [hostile_reach, fight_view, frame_for] => Some(crate::core::project::AttentionZoomSpec { hostile_reach, fight_view, frame_for }),
+            [hostile_reach, frame_for] => Some(crate::core::project::AttentionZoomSpec { hostile_reach, frame_for, ..defaults }),
+            _ => None,
+        }
+    }
+}
+
+/// The altitude zoom a generated `Some(quartz::AltitudeZoom::new(ground, space, height))` holds.
+fn altitude_zoom_spec(arg: Option<&Expr>) -> Option<crate::core::project::AltitudeZoomSpec> {
+    let Some(Expr::Call(some)) = arg else { return None };
+    let Some(Expr::Call(new)) = some.args.first() else { return None };
+    let numbers: Vec<f32> = new.args.iter().filter_map(|e| expr_to_f32(e).ok()).collect();
+    let [ground, space, height] = numbers[..] else { return None };
+    Some(crate::core::project::AltitudeZoomSpec { ground, space, height })
 }
 
 // ── SYNFUL lighting + post-fx import ────────────────────────────────────────
@@ -7999,6 +8430,16 @@ fn is_synful_lighting_stmt(stmt: &Stmt) -> bool {
             | "enable_night_mode_shader"
             | "register_shader_source"
             | "set_post_override"
+            | "add_surface"
+            | "shelve_template_ground"
+            | "set_touch_pad"
+            | "set_ship_controls"
+            | "set_engine_flames"
+            | "set_asteroids"
+            | "set_pixel_art"
+            | "set_screen_rules"
+            | "set_glass_style"
+            | "set_station_screen"
     )
 }
 
@@ -8009,18 +8450,43 @@ fn is_synful_object_flag_stmt(stmt: &Stmt) -> bool {
     // `obj.set_glow_bloom(..)` is a method, not a field, but it is imported
     // onto the blueprint the same way.
     if let Stmt::Expr(Expr::MethodCall(call), _) = stmt {
-        return (call.method == "set_glow_bloom" || call.method == "set_effect")
+        return (call.method == "set_glow_bloom" || call.method == "set_effect" || call.method == "set_normal_map")
             && expr_ident_name(&call.receiver).as_deref() != Some("canvas");
     }
     let Stmt::Expr(Expr::Assign(assign), _) = stmt else { return false };
     let Expr::Field(field) = &*assign.left else { return false };
     matches!(&field.member, Member::Named(m)
-        if m == "unlit" || m == "shadow_caster" || m == "shadow_circle" || m == "shadow_outline")
+        if m == "unlit" || m == "weather" || m == "shadow_caster" || m == "shadow_circle" || m == "shadow_outline" || m == "flight" || m == "orbit" || m == "marker"
+            || m == "vitals" || m == "gun" || m == "sand_body" || m == "walker" || m == "drill" || m == "carrier" || m == "tractor" || m == "deflector" || m == "tow" || m == "beam" || m == "landmark" || m == "gas_giant" || m == "gas_gear" || m == "hyperdrive" || m == "flare" || m == "ruin_card" || m == "umbra" || m == "cargo" || m == "station" || m == "chart" || m == "radar" || m == "scanner" || m == "rig_bay" || m == "mining_rig" || m == "guide" || m == "beacon")
 }
 
 /// True if a setup_scene statement is the camera-authoring block that
 /// extract_camera_spec consumed (so it isn't also copied into setup_runtime).
+/// Field assignments inside the generated `if let Some(cam) = canvas.camera_mut()` block.
+struct CameraBlockAssignment;
+
+impl CameraBlockAssignment {
+    /// The follow ease from `cam.lerp_speed = <f32>;`.
+    fn follow_lerp(stmt: &Stmt) -> Option<f32> {
+        let Stmt::Expr(Expr::Assign(assign), _) = stmt else { return None };
+        let Expr::Field(field) = assign.left.as_ref() else { return None };
+        let is_lerp = expr_ident_name(&field.base).as_deref() == Some("cam") && matches!(&field.member, Member::Named(name) if name == "lerp_speed");
+        if !is_lerp {
+            return None;
+        }
+        expr_to_f32(&assign.right).ok()
+    }
+}
+
 fn is_camera_block_stmt(stmt: &Stmt) -> bool {
+    // `canvas.ensure_camera(..)` and `canvas.center_camera_on_target()` are written with the
+    // block, from the scene's canvas size and its follow setting.
+    if let Stmt::Expr(Expr::MethodCall(call), _) = stmt
+        && (call.method == "ensure_camera" || call.method == "center_camera_on_target")
+        && expr_ident_name(&call.receiver).as_deref() == Some("canvas")
+    {
+        return true;
+    }
     let Stmt::Expr(Expr::If(if_expr), _) = stmt else { return false };
     let Expr::Let(let_expr) = if_expr.cond.as_ref() else { return false };
     matches!(
@@ -8179,6 +8645,7 @@ fn extract_setup_scene_runtime_statements(
                 if let Some(receiver) = expr_ident_name(&call.receiver)
                     && receiver == "canvas"
                     && (call.method == "add_game_object"
+                        || call.method == "shelve_template"
                         || call.method == "set_var"
                         || call.method == "mod_var"
                         // add_plugin is imported structurally into

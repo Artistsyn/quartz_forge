@@ -254,7 +254,13 @@ pub fn build_scene_source(state: &EditorProjectState, scene_index: usize) -> Str
 
     // Phase 4: pools, camera, background — after objects/templates exist.
     out.push_str(&codegen::scene_pool_lines(scene));
+    out.push_str(&crate::services::codegen_pixel_art::PixelArtCodegen::scene_lines(scene));
     out.push_str(&codegen::scene_camera_lines(scene));
+    out.push_str(&crate::services::codegen_touch::TouchCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_decor::DecorCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_galaxy::GalaxyCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_shipyard::ShipyardCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_sound::SoundCodegen::setup_lines(&state.manifest.sounds));
     out.push_str(&codegen::scene_background_lines(scene));
     // Phase 5 (SYNFUL): lighting + post-fx. Must come after objects are in the
     // canvas — attach_light and set_shadow_caster bind to objects by name.
@@ -713,6 +719,36 @@ mod tests {
         assert!(imported_obj.visual_asset_use_canvas_cache);
         assert_eq!(imported_obj.visual_asset_cache_key, "ui/panel");
         assert!(imported_obj.visual_asset_size_aware_cache);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Pixel art is on in the source (off is the default, so a dropped call would fail), written
+    /// once after the objects and before engine systems, and read back onto the scene.
+    #[test]
+    fn generated_scene_roundtrip_keeps_pixel_art() {
+        let root = temp_root("pixel_art_roundtrip");
+        let mut state = EditorProjectState::new("sync_test".to_owned());
+        state.manifest.scenes[0].source_file = "src/scripts/main_scene.rs".to_owned();
+        state.manifest.scenes[0].canvas.pixel_art = true;
+        state.manifest.scenes[0].objects.push(QuartzObjectBlueprint::new("mech".to_owned(), "mech".to_owned()));
+
+        let source = build_scene_source(&state, 0);
+        assert_eq!(source.matches("canvas.set_pixel_art(true);").count(), 1, "{source}");
+        let added = source.find("canvas.add_game_object(").expect("object added");
+        assert!(source.find("canvas.set_pixel_art(true);").expect("pixel art") > added, "marked after the objects are added");
+        let preview = crate::services::codegen::generate_quartz_preview(&state);
+        assert_eq!(preview.matches("canvas.set_pixel_art(true);").count(), 1, "the preview emitter writes it too");
+
+        write_all_generated_files_from_state(&state, &root).unwrap();
+        let mut files = Vec::new();
+        collect_rs_files(&root, &root.join("src"), &mut files);
+        let mut imported = EditorProjectState::new("sync_test".to_owned());
+        imported.manifest.scenes[0].source_file = "src/scripts/main_scene.rs".to_owned();
+        project_import::import_files_into_state(&mut imported, &root, &files, true).unwrap();
+        let back = &imported.manifest.scenes[0];
+        assert!(back.canvas.pixel_art, "pixel art survives the round trip");
+        assert!(back.custom_code_blocks.iter().all(|block| !block.code.contains("set_pixel_art")), "consumed, not kept as raw code too");
 
         let _ = std::fs::remove_dir_all(&root);
     }

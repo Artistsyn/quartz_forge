@@ -72,6 +72,7 @@ impl LayerThumbs {
             }
             let source = self.sources.source(&format!("{}~layer{index}", asset.name), partial.wgsl());
             let mut sprite = ShaderBridge::effect(&asset.choice(), Some(source)).sprite(EffectColor::srgb8(tint[0], tint[1], tint[2]), 1.0);
+            sprite.resolution_scale = 1.0;
             let (column, row) = (index as u32 % Self::COLUMNS, index as u32 / Self::COLUMNS);
             sprite.instance.world_position = ((column as f32 + 0.5) / grid.0 as f32, (row as f32 + 0.5) / grid.1 as f32);
             sprite.instance.scale = (0.92 / grid.0 as f32, 0.92 / grid.1 as f32);

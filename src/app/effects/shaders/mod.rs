@@ -235,6 +235,7 @@ impl QuartzForgeApp {
         let asset = &mut self.project_state.manifest.shaders[index];
         let mut changed = ui.add(egui::TextEdit::singleline(&mut asset.description).hint_text("What it is for").desired_width(f32::INFINITY)).changed();
         changed |= ui.add(egui::Slider::new(&mut asset.additive, 0.0..=1.0).text("additive")).on_hover_text("0 covers what is behind; 1 adds light. Objects start from this.").changed();
+        changed |= ProjectChoiceForm::resolution_slider(ui, &mut asset.resolution_scale, "Drawn at this share of the screen's resolution each way, then stretched (0.5 pays for a quarter of the pixels): for soft effects. Objects start from this.");
         changed |= ShaderForm::params(ui, &mut asset.params);
         ui.separator();
         let thumbs = self.effects.shaders.thumbs.textures(ui.ctx(), asset, tint).to_vec();

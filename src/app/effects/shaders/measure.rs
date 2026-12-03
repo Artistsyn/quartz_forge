@@ -85,7 +85,9 @@ impl ShaderMeasure {
     fn measure(asset: &ProjectShaderAsset) -> Result<MeasuredWeight, String> {
         let renderer = pollster::block_on(HeadlessRenderer::new(Self::WIDTH, Self::HEIGHT))?;
         let color = EffectColor::srgb8(255, 160, 60);
-        let shader = ShaderBridge::effect(&asset.choice(), Some(ShaderBridge::source(asset))).sprite(color, 1.0);
+        // Weighed per pixel at full resolution: the cost check scales a reduced effect itself.
+        let mut shader = ShaderBridge::effect(&asset.choice(), Some(ShaderBridge::source(asset))).sprite(color, 1.0);
+        shader.resolution_scale = 1.0;
         let plain = Effect::Animated { flags: VfxFlags::NONE, alpha: 0.8 }.sprite(color);
         let mut bench = Bench { renderer, plain, shader };
         let plain_ms = bench.per_screen(false);

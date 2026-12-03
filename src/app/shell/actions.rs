@@ -162,6 +162,7 @@ impl QuartzForgeApp {
         self.project_state = state;
         self.live_play.note_in_step(path);
         self.project_root = Some(path.to_path_buf());
+        self.effects.preview.set_project_root(self.project_root.clone());
         self.quartz_preview = self.build_scene_source();
         self.project_sync_report = None;
         self.show_project_sync_prompt = false;
@@ -179,6 +180,7 @@ impl QuartzForgeApp {
     pub(in crate::app) fn close_project(&mut self) {
         self.stop_live_play();
         self.project_root = None;
+        self.effects.preview.set_project_root(None);
         self.project_state = EditorProjectState::new("untitled_project".to_owned());
         self.show_startup_prompt = true;
         self.shell.history.reset();

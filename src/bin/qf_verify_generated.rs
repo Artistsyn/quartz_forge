@@ -159,6 +159,7 @@ fn main() -> Result<()> {
             follow_target: player(),
             initial_zoom: 1.5,
             smooth_initial_zoom: false,
+            ..CameraSpec::default()
         };
 
         // ── Background: composited procedural layers (renders as unlit obj) ───

@@ -330,11 +330,13 @@ pub fn scene_post_fx_lines(scene: &crate::core::project::SceneDocument) -> Strin
     out
 }
 
-/// Camera follow + initial zoom via `canvas.camera_mut()`.
+/// The scene's camera: installed, configured in a `canvas.camera_mut()` block, and started on
+/// its follow target.
 pub fn scene_camera_lines(scene: &crate::core::project::SceneDocument) -> String {
     let cam = &scene.camera;
     let needs_zoom = (cam.initial_zoom - 1.0).abs() > f32::EPSILON;
-    if !cam.follow_enabled && !needs_zoom {
+    let needs_range = cam.zoom_range != crate::core::project::CameraSpec::default().zoom_range;
+    if !cam.follow_enabled && !needs_zoom && !needs_range && !cam.player_zoom && cam.bounded && cam.roll_to_ground && cam.altitude_zoom.is_none() && cam.attention_zoom.is_none() {
         return String::new();
     }
     let mut inner = String::new();
@@ -343,12 +345,52 @@ pub fn scene_camera_lines(scene: &crate::core::project::SceneDocument) -> String
             "        cam.follow(Some({}));\n",
             target_expr(&cam.follow_target)
         ));
+        if (cam.follow_lerp - crate::core::project::DEFAULT_FOLLOW_LERP).abs() > f32::EPSILON {
+            inner.push_str(&format!("        cam.lerp_speed = {};\n", f32_lit(cam.follow_lerp)));
+        }
     }
     if needs_zoom {
         let method = if cam.smooth_initial_zoom { "smooth_zoom" } else { "snap_zoom" };
         inner.push_str(&format!("        cam.{}({});\n", method, f32_lit(cam.initial_zoom)));
     }
-    format!("    if let Some(cam) = canvas.camera_mut() {{\n{inner}    }}\n")
+    if needs_range {
+        inner.push_str(&format!("        cam.set_zoom_range({}, {});\n", f32_lit(cam.zoom_range[0]), f32_lit(cam.zoom_range[1])));
+    }
+    if cam.player_zoom {
+        inner.push_str("        cam.set_zoom_controls(Some(quartz::ZoomControls::default()));\n");
+    }
+    if !cam.bounded {
+        inner.push_str("        cam.set_bounded(false);\n");
+    }
+    if !cam.roll_to_ground {
+        inner.push_str("        cam.set_roll_to_ground(false);\n");
+    }
+    if let Some(zoom) = cam.altitude_zoom {
+        inner.push_str(&format!(
+            "        cam.set_altitude_zoom(Some(quartz::altitude_zoom::AltitudeZoom::new({}, {}, {})));\n",
+            f32_lit(zoom.ground),
+            f32_lit(zoom.space),
+            f32_lit(zoom.height)
+        ));
+    }
+    if let Some(zoom) = cam.attention_zoom {
+        inner.push_str(&format!(
+            "        cam.set_attention_zoom(Some(quartz::attention_zoom::AttentionZoom::new({}, {}, {})));\n",
+            f32_lit(zoom.hostile_reach),
+            f32_lit(zoom.fight_view),
+            f32_lit(zoom.frame_for)
+        ));
+    }
+    let frame = &scene.canvas;
+    // A followed camera starts on its target rather than easing in from the stage's corner.
+    let start = if cam.follow_enabled { "    canvas.center_camera_on_target();\n" } else { "" };
+    format!(
+        "    canvas.ensure_camera(({}, {}), ({}, {}));\n    if let Some(cam) = canvas.camera_mut() {{\n{inner}    }}\n{start}",
+        f32_lit(frame.virtual_width),
+        f32_lit(frame.virtual_height),
+        f32_lit(frame.camera_width),
+        f32_lit(frame.camera_height)
+    )
 }
 
 /// Full-screen composited background object. Renders (unlike BackgroundPlugin).
@@ -404,13 +446,15 @@ pub fn scene_background_lines(scene: &crate::core::project::SceneDocument) -> St
         out.push_str(&format!("    canvas.add_plugin(__{id}_plugin);\n"));
         // Build the object first…
         out.push_str(&format!(
-            "    let {id} = GameObject::build(\"{id}\")\n        .size({w_lit}, {h_lit})\n        .position(0.0, 0.0)\n        .layer({})\n",
+            "    let mut {id} = GameObject::build(\"{id}\")\n        .size({w_lit}, {h_lit})\n        .position(0.0, 0.0)\n        .layer({})\n",
             bg.render_layer
         ));
         if bg.camera_pinned {
             out.push_str("        .screen_space()\n");
         }
         out.push_str("        .finish();\n");
+        // A backdrop is a picture, not a surface: scene lighting must not shade it.
+        out.push_str(&format!("    {id}.unlit = true;\n"));
         out.push_str(&format!("    canvas.add_game_object(\"{id}\".to_owned(), {id});\n"));
         // …then pull the composited image out of the plugin onto the object.
         // Clone the image first so the immutable plugin borrow is dropped
@@ -450,6 +494,7 @@ pub fn scene_background_lines(scene: &crate::core::project::SceneDocument) -> St
         out.push_str(&format!(
             "    {id}.set_image(Image {{ shape: ShapeType::Rectangle(0.0, ({w_lit}, {h_lit}), 0.0), image: __{id}_img.into(), color: None, recolor: None }});\n"
         ));
+        out.push_str(&format!("    {id}.unlit = true;\n"));
         out.push_str(&format!("    canvas.add_game_object(\"{id}\".to_owned(), {id});\n"));
     }
     out
@@ -606,6 +651,7 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
     out.push_str("pub fn setup_scene(canvas: &mut Canvas) {\n");
     out.push_str(&scene_plugin_register_lines(scene));
     out.push_str(&scene_setup_physics_lines(scene));
+    out.push_str(&crate::services::codegen_sound::SoundCodegen::setup_lines(&state.manifest.sounds));
 
     for obj in &scene.objects {
         if !obj.enabled {
@@ -666,6 +712,36 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
         out.push_str("        .finish();\n");
         append_post_build_lines(&mut out, &obj.id, &obj.advanced);
         append_synful_lighting_lines(&mut out, obj);
+        out.push_str(&crate::services::codegen_motion::MotionCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_combat::CombatCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_ground::GroundCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_tractor::TractorCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_deflector::DeflectorCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_tow::TowCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_beam::BeamCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_gas_giant::GasGiantCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_flare::FlareCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::ruin_card_lines(obj));
+        out.push_str(&crate::services::codegen_umbra::UmbraCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_cargo::CargoCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_station::StationCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_raid::RaidCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_power::PowerCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_lamp::LampCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_glow::GlowCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_weather_spell::WeatherSpellCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_dweller::DwellerCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_planet_life::PlanetLifeCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_base::OutpostCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_chart::ChartCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_scanner::ScannerCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_hyperdrive::HyperdriveCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_rig::RigCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_guide::GuideCodegen::object_lines(obj));
         if obj.visual_asset_mode == ObjectVisualAssetMode::AnimatedSprite {
             if let Some(bytes_expr) = asset_include_expr(&obj.visual_asset_path) {
                 out.push_str(&format!(
@@ -674,12 +750,9 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
                 ));
             }
         }
-        out.push_str(&format!(
-            "    canvas.add_game_object({}.to_owned(), {});\n\n",
-            rust_str_lit(&obj.id),
-            obj.id
-        ));
+        out.push_str(&format!("    {}\n\n", ObjectPlacement::statement(obj)));
         out.push_str(&crate::services::codegen_particles::ParticleCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_ground::GroundCodegen::canvas_lines(obj));
     }
 
     // Pre-allocated pools LAST — template factories are defined above.
@@ -720,9 +793,20 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
     if !scene.pools.is_empty() {
         out.push('\n');
     }
+    out.push_str(&crate::services::codegen_pixel_art::PixelArtCodegen::scene_lines(scene));
 
     // Camera authoring: follow + initial zoom via canvas.camera_mut().
     out.push_str(&scene_camera_lines(scene));
+    out.push_str(&crate::services::codegen_touch::TouchCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_touch::TouchCodegen::pause_lines(scene));
+    out.push_str(&crate::services::codegen_decor::DecorCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_galaxy::GalaxyCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_shipyard::ShipyardCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_hostile_mark::HostileMarkCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_hyperspace::HyperspaceCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_screens::ScreensCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_ship_look::ShipLookCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_asteroids::AsteroidCodegen::scene_lines(scene));
     // Composited full-screen background object (renders; unlike BackgroundPlugin).
     out.push_str(&scene_background_lines(scene));
     // SYNFUL: lighting + post-fx, after objects exist (attach_light binds by name).
@@ -943,6 +1027,36 @@ pub fn object_registration_body(object: &crate::core::quartz_domain::QuartzObjec
     out.push_str("        .finish();\n");
     append_post_build_lines(&mut out, &object.id, &object.advanced);
     append_synful_lighting_lines(&mut out, object);
+    out.push_str(&crate::services::codegen_motion::MotionCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_combat::CombatCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_ground::GroundCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_tractor::TractorCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_deflector::DeflectorCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_tow::TowCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_beam::BeamCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_gas_giant::GasGiantCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_flare::FlareCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::ruin_card_lines(object));
+    out.push_str(&crate::services::codegen_umbra::UmbraCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_cargo::CargoCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_station::StationCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_raid::RaidCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_power::PowerCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_lamp::LampCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_glow::GlowCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_weather_spell::WeatherSpellCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_dweller::DwellerCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_planet_life::PlanetLifeCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_base::OutpostCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_chart::ChartCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_scanner::ScannerCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_hyperdrive::HyperdriveCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_rig::RigCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_guide::GuideCodegen::object_lines(object));
     if object.visual_asset_mode == ObjectVisualAssetMode::None
         && object
             .tags
@@ -968,11 +1082,9 @@ pub fn object_registration_body(object: &crate::core::quartz_domain::QuartzObjec
             ));
         }
     }
-    out.push_str(&format!(
-        "    canvas.add_game_object({}.to_owned(), {});\n",
-        rust_str_lit(&object.id), object.id
-    ));
+    out.push_str(&format!("    {}\n", ObjectPlacement::statement(object)));
     out.push_str(&crate::services::codegen_particles::ParticleCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_ground::GroundCodegen::canvas_lines(object));
     out
 }
 
@@ -1037,6 +1149,36 @@ pub fn object_build_body(object: &crate::core::quartz_domain::QuartzObjectBluepr
     out.push_str("        .finish();\n");
     append_post_build_lines(&mut out, &object.id, &object.advanced);
     append_synful_lighting_lines(&mut out, object);
+    out.push_str(&crate::services::codegen_motion::MotionCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_combat::CombatCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_ground::GroundCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_tractor::TractorCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_deflector::DeflectorCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_tow::TowCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_beam::BeamCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_gas_giant::GasGiantCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_flare::FlareCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::ruin_card_lines(object));
+    out.push_str(&crate::services::codegen_umbra::UmbraCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_cargo::CargoCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_station::StationCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_raid::RaidCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_power::PowerCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_lamp::LampCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_glow::GlowCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_weather_spell::WeatherSpellCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_dweller::DwellerCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_planet_life::PlanetLifeCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_base::OutpostCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_chart::ChartCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_scanner::ScannerCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_hyperdrive::HyperdriveCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_rig::RigCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_guide::GuideCodegen::object_lines(object));
     if object.visual_asset_mode == ObjectVisualAssetMode::None
         && object.tags.iter().any(|tag| tag.eq_ignore_ascii_case("player"))
         && object.advanced.collision_mode == QuartzObjectCollisionMode::SolidCircle
@@ -1064,10 +1206,21 @@ pub fn object_build_body(object: &crate::core::quartz_domain::QuartzObjectBluepr
 
 /// Emits just the `canvas.add_game_object(...)` line for an already-built object local.
 pub fn object_add_line(object: &crate::core::quartz_domain::QuartzObjectBlueprint) -> String {
-    format!(
-        "    canvas.add_game_object({}.to_owned(), {});\n",
-        rust_str_lit(&object.id), object.id
-    )
+    format!("    {}\n{}", ObjectPlacement::statement(object), crate::services::codegen_ground::GroundCodegen::canvas_lines(object))
+}
+
+/// Where a built object local goes in the game.
+pub struct ObjectPlacement;
+
+impl ObjectPlacement {
+    /// The statement that puts it there: kept as a template only (`template_only`, never placed;
+    /// what rides it is kept with it by the engine), else added to the world.
+    pub fn statement(blueprint: &crate::core::quartz_domain::QuartzObjectBlueprint) -> String {
+        if blueprint.template_only {
+            return format!("canvas.shelve_template({});", blueprint.id);
+        }
+        format!("canvas.add_game_object({}.to_owned(), {});", rust_str_lit(&blueprint.id), blueprint.id)
+    }
 }
 
 /// Like `object_registration_body` but for spawn-only templates:
@@ -1132,6 +1285,36 @@ pub fn spawn_template_body(object: &crate::core::quartz_domain::QuartzObjectBlue
     out.push_str("        .finish();\n");
     append_post_build_lines(&mut out, &object.id, &object.advanced);
     append_synful_lighting_lines(&mut out, object);
+    out.push_str(&crate::services::codegen_motion::MotionCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_combat::CombatCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_ground::GroundCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_tractor::TractorCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_deflector::DeflectorCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_tow::TowCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_beam::BeamCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_gas_giant::GasGiantCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_flare::FlareCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::ruin_card_lines(object));
+    out.push_str(&crate::services::codegen_umbra::UmbraCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_cargo::CargoCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_station::StationCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_raid::RaidCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_power::PowerCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_lamp::LampCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_glow::GlowCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_weather_spell::WeatherSpellCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_dweller::DwellerCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_planet_life::PlanetLifeCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_base::OutpostCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_chart::ChartCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_scanner::ScannerCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_hyperdrive::HyperdriveCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_rig::RigCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_guide::GuideCodegen::object_lines(object));
     if object.visual_asset_mode == ObjectVisualAssetMode::AnimatedSprite {
         if let Some(bytes_expr) = asset_include_expr(&object.visual_asset_path) {
             out.push_str(&format!(

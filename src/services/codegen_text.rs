@@ -29,6 +29,8 @@ pub(crate) fn key_expr(key: &str) -> String {
         "backspace" => "Key::Named(NamedKey::Backspace)".to_owned(),
         "home" => "Key::Named(NamedKey::Home)".to_owned(),
         "end" => "Key::Named(NamedKey::End)".to_owned(),
+        "shift" => "Key::Named(NamedKey::Shift)".to_owned(),
+        "control" | "ctrl" => "Key::Named(NamedKey::Control)".to_owned(),
         value => format!("Key::Character(\"{}\".to_owned())", value),
     }
 }

@@ -85,6 +85,13 @@ impl DataTools {
             "project_root": root,
             "active_scene_id": manifest.active_scene_id,
             "scenes": scenes,
+            "sounds": {
+                "file": crate::core::sound_bank::SOUNDS_FILE,
+                "cues": manifest.sounds.cues.len(),
+                "music_contexts": manifest.sounds.music.contexts.len(),
+                "problems": manifest.sounds.problems(),
+                "missing_files": manifest.sounds.missing_files(root),
+            },
             "warnings": report.warnings,
             "older_single_file_project": report.legacy,
         }))

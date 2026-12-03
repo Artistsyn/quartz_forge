@@ -1,0 +1,332 @@
+//! Generated code for a world kind's own ground (`quartz::surface::GroundKind`): its materials,
+//! ores, bands, cave pools and wind drift, written as the third argument of
+//! `SandSurface::generate_kind` and read back, so a surface with any of them survives the round
+//! trip. A surface with none of them is written with plain `SandSurface::generate`.
+
+use std::fmt::Write as _;
+
+use syn::punctuated::Punctuated;
+use syn::{Expr, Member, Token};
+
+use crate::core::ground::ObjectSurface;
+use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundFeelData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, RecipeLayersData};
+use crate::services::codegen_combat::CombatCodegen;
+use crate::services::codegen_motion::MotionCodegen;
+
+/// Writes and reads a world kind's own ground.
+pub struct GroundKindCodegen;
+
+impl GroundKindCodegen {
+    const SAND: &'static str = "quartz::crystalline::sand";
+    const ROLES: [(GroundRoleKind, &'static str); 6] = [
+        (GroundRoleKind::Grass, "Grass"),
+        (GroundRoleKind::Soil, "Soil"),
+        (GroundRoleKind::Rock, "Rock"),
+        (GroundRoleKind::DeepRock, "DeepRock"),
+        (GroundRoleKind::Sand, "Sand"),
+        (GroundRoleKind::Gravel, "Gravel"),
+    ];
+    const PHASES: [(GroundPhaseKind, &'static str); 4] = [(GroundPhaseKind::Solid, "Solid"), (GroundPhaseKind::Powder, "Powder"), (GroundPhaseKind::Liquid, "Liquid"), (GroundPhaseKind::Gas, "Gas")];
+
+    /// Whether the surface sets any ground of its own (and so is written with `generate_kind`).
+    pub fn has_kind(surface: &ObjectSurface) -> bool {
+        !surface.own.materials.is_empty() || !surface.own.ores.is_empty() || surface.recipe.layers != RecipeLayersData::default()
+    }
+
+    /// `std::sync::Arc::new(quartz::surface::GroundKind { .. })` for the surface's own ground.
+    pub fn kind_expr(surface: &ObjectSurface) -> String {
+        let materials: Vec<String> = surface.own.materials.iter().map(Self::material_expr).collect();
+        let ores: Vec<String> = surface.own.ores.iter().map(|ore| format!("quartz::surface::OreShare {{ material: {}, depth: ({:?}, {:?}), weight: {:?} }}", Self::owned(&ore.material), ore.from, ore.to, ore.weight)).collect();
+        let layers = &surface.recipe.layers;
+        let bands: Vec<String> = layers.bands.iter().map(Self::band_expr).collect();
+        let pools: Vec<String> = layers.pools.iter().map(|pool| format!("({:?}, {})", pool.above_share, Self::owned(&pool.material))).collect();
+        let drift = layers.drift.map_or_else(|| "None".to_owned(), |drift| format!("Some(quartz::surface::GroundDrift {{ wind: {:?}, depth: ({:?}, {:?}), reach: {:?} }})", drift.wind, drift.depth[0], drift.depth[1], drift.reach));
+        format!(
+            "std::sync::Arc::new(quartz::surface::GroundKind {{ materials: vec![{}], ores: vec![{}], bands: vec![{}], pools: vec![{}], drift: {drift} }})",
+            materials.join(", "),
+            ores.join(", "),
+            bands.join(", "),
+            pools.join(", ")
+        )
+    }
+
+    fn material_expr(material: &GroundMaterialData) -> String {
+        let sand = Self::SAND;
+        let phase = Self::PHASES.iter().find(|(phase, _)| *phase == material.phase).map_or("Solid", |(_, name)| *name);
+        let [red, green, blue, alpha] = material.color;
+        let mut made = format!(
+            "{sand}::Material::new({:?}, {sand}::Phase::{phase}, {:?}, [{red}, {green}, {blue}, {alpha}]).with_grade({}).with_shade_spread({}).with_spread({})",
+            material.name, material.density, material.grade, material.shade_spread, material.spread
+        );
+        if let Some(hardness) = material.hardness {
+            let _ = write!(made, ".with_hardness({hardness:?})");
+        }
+        if let Some([shortest, longest]) = material.lifetime {
+            let _ = write!(made, ".with_lifetime({shortest}, {longest}, {sand}::MaterialId::EMPTY)");
+        }
+        let feel = material.feel;
+        if feel.grip != GroundFeelData::default().grip {
+            let _ = write!(made, ".with_grip({:?})", feel.grip);
+        }
+        if feel.light != GroundFeelData::default().light {
+            let _ = write!(made, ".with_light({:?})", feel.light);
+        }
+        let role = material.role.and_then(|role| Self::ROLES.iter().find(|(kind, _)| *kind == role)).map_or_else(|| "None".to_owned(), |(_, name)| format!("Some(quartz::surface::GroundRole::{name})"));
+        format!("quartz::surface::GroundMaterial {{ material: {made}, role: {role}, decays_into: {} }}", Self::owned(&material.decays_into))
+    }
+
+    fn band_expr(band: &GroundBandData) -> String {
+        let edge = band.to_share.map_or_else(|| format!("quartz::surface::BandEdge::Cells({:?})", band.to_cells.unwrap_or(0.0)), |share| format!("quartz::surface::BandEdge::Share({share:?})"));
+        let beds = band.beds.as_ref().map_or_else(|| "None".to_owned(), |beds| format!("Some(({}, {:?}))", Self::owned(&beds.with), beds.scale));
+        let pool = band.pool.as_ref().map_or_else(|| "None".to_owned(), |pool| format!("Some({})", Self::owned(pool)));
+        format!(
+            "quartz::surface::GroundBand {{ material: {}, edge: {edge}, wobble: {:?}, beds: {beds}, loose: {}, lens: {}, pool: {pool} }}",
+            Self::owned(&band.material),
+            band.wobble,
+            Self::pocket_expr(band.loose.as_ref()),
+            Self::pocket_expr(band.lens.as_ref())
+        )
+    }
+
+    fn pocket_expr(pocket: Option<&BandPocketData>) -> String {
+        pocket.map_or_else(
+            || "None".to_owned(),
+            |pocket| format!("Some(quartz::surface::BandPocket {{ material: {}, above: {:?}, scale: {:?}, depth: ({:?}, {:?}) }})", Self::owned(&pocket.material), pocket.above, pocket.scale, pocket.from, pocket.to),
+        )
+    }
+
+    fn owned(text: &str) -> String {
+        format!("String::from({text:?})")
+    }
+
+    /// Fill the surface's own ground from a generated `Arc::new(GroundKind { .. })` argument.
+    pub fn read_kind(expr: &Expr, surface: &mut ObjectSurface) {
+        let Expr::Call(arc) = expr else { return };
+        let Some(Expr::Struct(kind)) = arc.args.first() else { return };
+        for field in &kind.fields {
+            let items = Self::items(&field.expr);
+            match Self::field_name(&field.member).as_str() {
+                "materials" => surface.own.materials = items.iter().filter_map(Self::read_material).collect(),
+                "ores" => surface.own.ores = items.iter().filter_map(Self::read_ore).collect(),
+                "bands" => surface.recipe.layers.bands = items.iter().filter_map(Self::read_band).collect(),
+                "pools" => surface.recipe.layers.pools = items.iter().filter_map(Self::read_pool).collect(),
+                "drift" => surface.recipe.layers.drift = Self::some(&field.expr).and_then(Self::read_drift),
+                _ => {}
+            }
+        }
+    }
+
+    fn read_material(expr: &Expr) -> Option<GroundMaterialData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut material = GroundMaterialData::default();
+        for field in &literal.fields {
+            match Self::field_name(&field.member).as_str() {
+                "material" => Self::read_made(&field.expr, &mut material)?,
+                "role" => material.role = Self::some(&field.expr).and_then(|role| Self::ROLES.iter().find(|(_, name)| *name == Self::last_segment(role))).map(|(kind, _)| *kind),
+                "decays_into" => material.decays_into = Self::text(&field.expr).unwrap_or_default(),
+                _ => {}
+            }
+        }
+        Some(material)
+    }
+
+    /// The material a generated `Material::new(..)` builder chain makes.
+    fn read_made(expr: &Expr, material: &mut GroundMaterialData) -> Option<()> {
+        let (root, methods) = CombatCodegen::chain(expr)?;
+        material.name = root.args.first().and_then(Self::literal_text)?;
+        let phase = root.args.get(1).map(Self::last_segment).unwrap_or_default();
+        material.phase = Self::PHASES.iter().find(|(_, name)| *name == phase).map_or(GroundPhaseKind::Solid, |(kind, _)| *kind);
+        material.density = root.args.get(2).and_then(MotionCodegen::number)?;
+        material.color = root.args.get(3).and_then(Self::color)?;
+        for method in methods {
+            let numbers: Vec<f32> = method.args.iter().filter_map(MotionCodegen::number).collect();
+            match (method.method.to_string().as_str(), numbers.as_slice()) {
+                ("with_grade", [grade]) => material.grade = Self::byte(*grade),
+                ("with_shade_spread", [spread]) => material.shade_spread = Self::byte(*spread),
+                ("with_spread", [spread]) => material.spread = Self::byte(*spread),
+                ("with_hardness", [hardness]) => material.hardness = Some(*hardness),
+                ("with_lifetime", [shortest, longest]) => material.lifetime = Some([Self::steps(*shortest), Self::steps(*longest)]),
+                ("with_grip", [grip]) => material.feel.grip = *grip,
+                ("with_light", [light]) => material.feel.light = *light,
+                _ => {}
+            }
+        }
+        Some(())
+    }
+
+    fn read_ore(expr: &Expr) -> Option<GroundOreData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut ore = GroundOreData::default();
+        for field in &literal.fields {
+            match Self::field_name(&field.member).as_str() {
+                "material" => ore.material = Self::text(&field.expr)?,
+                "depth" => [ore.from, ore.to] = Self::pair(&field.expr)?,
+                "weight" => ore.weight = MotionCodegen::number(&field.expr)?,
+                _ => {}
+            }
+        }
+        Some(ore)
+    }
+
+    fn read_band(expr: &Expr) -> Option<GroundBandData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut band = GroundBandData::default();
+        for field in &literal.fields {
+            let inner = Self::some(&field.expr);
+            match Self::field_name(&field.member).as_str() {
+                "material" => band.material = Self::text(&field.expr)?,
+                "edge" => Self::read_edge(&field.expr, &mut band)?,
+                "wobble" => band.wobble = MotionCodegen::number(&field.expr)?,
+                "beds" => band.beds = inner.and_then(Self::read_beds),
+                "loose" => band.loose = inner.and_then(Self::read_pocket),
+                "lens" => band.lens = inner.and_then(Self::read_pocket),
+                "pool" => band.pool = inner.and_then(Self::text),
+                _ => {}
+            }
+        }
+        Some(band)
+    }
+
+    fn read_edge(expr: &Expr, band: &mut GroundBandData) -> Option<()> {
+        let Expr::Call(edge) = expr else { return None };
+        let value = edge.args.first().and_then(MotionCodegen::number)?;
+        match Self::last_segment(&edge.func).as_str() {
+            "Share" => band.to_share = Some(value),
+            _ => band.to_cells = Some(value),
+        }
+        Some(())
+    }
+
+    fn read_beds(expr: &Expr) -> Option<BandBedsData> {
+        let Expr::Tuple(beds) = expr else { return None };
+        Some(BandBedsData { with: beds.elems.first().and_then(Self::text)?, scale: beds.elems.get(1).and_then(MotionCodegen::number)? })
+    }
+
+    fn read_pocket(expr: &Expr) -> Option<BandPocketData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut pocket = BandPocketData::default();
+        for field in &literal.fields {
+            match Self::field_name(&field.member).as_str() {
+                "material" => pocket.material = Self::text(&field.expr)?,
+                "above" => pocket.above = MotionCodegen::number(&field.expr)?,
+                "scale" => pocket.scale = MotionCodegen::number(&field.expr)?,
+                "depth" => [pocket.from, pocket.to] = Self::pair(&field.expr)?,
+                _ => {}
+            }
+        }
+        Some(pocket)
+    }
+
+    fn read_pool(expr: &Expr) -> Option<GroundPoolData> {
+        let Expr::Tuple(pool) = expr else { return None };
+        Some(GroundPoolData { above_share: pool.elems.first().and_then(MotionCodegen::number)?, material: pool.elems.get(1).and_then(Self::text)? })
+    }
+
+    fn read_drift(expr: &Expr) -> Option<GroundDriftData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut drift = GroundDriftData::default();
+        for field in &literal.fields {
+            match Self::field_name(&field.member).as_str() {
+                "wind" => drift.wind = MotionCodegen::number(&field.expr)?,
+                "depth" => drift.depth = Self::pair(&field.expr)?,
+                "reach" => drift.reach = MotionCodegen::number(&field.expr)?,
+                _ => {}
+            }
+        }
+        Some(drift)
+    }
+
+    /// The entries of a generated `vec` macro list.
+    pub(crate) fn items(expr: &Expr) -> Vec<Expr> {
+        let Expr::Macro(list) = expr else { return Vec::new() };
+        list.mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated).map(|items| items.into_iter().collect()).unwrap_or_default()
+    }
+
+    /// The value inside a `Some(value)` call; `None` for anything else.
+    fn some(expr: &Expr) -> Option<&Expr> {
+        let Expr::Call(call) = expr else { return None };
+        (Self::last_segment(&call.func) == "Some").then(|| call.args.first()).flatten()
+    }
+
+    /// The text of a generated `String::from("..")`.
+    pub(crate) fn text(expr: &Expr) -> Option<String> {
+        let Expr::Call(call) = expr else { return None };
+        call.args.first().and_then(Self::literal_text)
+    }
+
+    fn literal_text(expr: &Expr) -> Option<String> {
+        let Expr::Lit(literal) = expr else { return None };
+        let syn::Lit::Str(text) = &literal.lit else { return None };
+        Some(text.value())
+    }
+
+    fn color(expr: &Expr) -> Option<[u8; 4]> {
+        let Expr::Array(channels) = expr else { return None };
+        let values: Vec<u8> = channels.elems.iter().filter_map(MotionCodegen::number).map(Self::byte).collect();
+        <[u8; 4]>::try_from(values).ok()
+    }
+
+    pub(crate) fn pair(expr: &Expr) -> Option<[f32; 2]> {
+        let Expr::Tuple(pair) = expr else { return None };
+        let numbers: Vec<f32> = pair.elems.iter().filter_map(MotionCodegen::number).collect();
+        <[f32; 2]>::try_from(numbers).ok()
+    }
+
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0..=255 first")]
+    fn byte(value: f32) -> u8 {
+        value.clamp(0.0, 255.0) as u8
+    }
+
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to the u16 range first")]
+    fn steps(value: f32) -> u16 {
+        value.clamp(0.0, f32::from(u16::MAX)) as u16
+    }
+
+    pub(crate) fn last_segment(expr: &Expr) -> String {
+        let Expr::Path(path) = expr else { return String::new() };
+        path.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default()
+    }
+
+    pub(crate) fn field_name(member: &Member) -> String {
+        match member {
+            Member::Named(name) => name.to_string(),
+            Member::Unnamed(index) => index.index.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// The ice world of `quartz_project::ground_kind`'s test, every field set at least once.
+    pub(crate) fn icy() -> ObjectSurface {
+        let mut surface = ObjectSurface::default();
+        surface.own.materials = vec![
+            GroundMaterialData { name: "packed snow".into(), role: Some(GroundRoleKind::Grass), density: 1.2, color: [222, 231, 241, 255], hardness: Some(0.5), shade_spread: 10, feel: GroundFeelData { grip: 0.85, light: 1.8 }, ..GroundMaterialData::default() },
+            GroundMaterialData { name: "blue ice".into(), role: Some(GroundRoleKind::DeepRock), density: 0.95, color: [80, 132, 186, 255], grade: 2, ..GroundMaterialData::default() },
+            GroundMaterialData { name: "cold vapour".into(), phase: GroundPhaseKind::Gas, density: 0.08, color: [226, 236, 248, 190], spread: 4, lifetime: Some([40, 120]), decays_into: "steam".into(), ..GroundMaterialData::default() },
+        ];
+        surface.own.ores = vec![GroundOreData { material: "crystal".into(), from: 0.62, to: 1.0, weight: 3.0 }];
+        let lens = BandPocketData { material: "water".into(), above: 0.82, scale: 9.0, from: 0.18, to: 0.34 };
+        surface.recipe.layers = RecipeLayersData {
+            bands: vec![
+                GroundBandData { material: "packed snow".into(), to_cells: Some(9.0), wobble: 4.0, ..GroundBandData::default() },
+                GroundBandData { material: "blue ice".into(), to_share: Some(1.0), beds: Some(BandBedsData { with: "rock".into(), scale: 12.5 }), loose: Some(BandPocketData { material: "gravel".into(), ..BandPocketData::default() }), lens: Some(lens), pool: Some("water".into()), ..GroundBandData::default() },
+            ],
+            pools: vec![GroundPoolData { above_share: 0.0, material: "packed snow".into() }, GroundPoolData { above_share: 0.88, material: "lava".into() }],
+            drift: Some(GroundDriftData { wind: -1.0, depth: [2.0, 9.0], reach: 60.0 }),
+        };
+        surface
+    }
+
+    #[test]
+    fn an_icy_grounds_kind_is_written_and_read_back_unchanged() {
+        let icy = icy();
+        assert!(GroundKindCodegen::has_kind(&icy) && !GroundKindCodegen::has_kind(&ObjectSurface::default()));
+        let written: Expr = syn::parse_str(&GroundKindCodegen::kind_expr(&icy)).unwrap_or_else(|error| panic!("{error}"));
+        let mut read = ObjectSurface::default();
+        GroundKindCodegen::read_kind(&written, &mut read);
+        assert_eq!(read, icy);
+    }
+}

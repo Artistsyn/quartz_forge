@@ -28,6 +28,19 @@ impl QuartzForgeApp {
         let mut changed = Self::scene_identity(ui, scene);
         changed |= Fields::section(ui, "Stage", true, |ui| Self::stage_fields(ui, scene));
         changed |= Fields::section(ui, "Camera", true, |ui| Self::camera_fields(ui, scene));
+        changed |= Fields::section(ui, "Touch controls", false, |ui| super::touch_inspector::TouchFields::body(ui, &mut scene.touch));
+        changed |= Fields::section(ui, "Pause menu", false, |ui| super::touch_inspector::TouchFields::pause(ui, &mut scene.pause));
+        changed |= Fields::section(ui, "Deep-space decor", false, |ui| super::decor_inspector::DecorFields::body(ui, &mut scene.decor));
+        changed |= Fields::section(ui, "Galaxy", false, |ui| super::galaxy_inspector::GalaxyFields::body(ui, &mut scene.galaxy));
+        changed |= Fields::section(ui, "Shipyard", false, |ui| super::shipyard_inspector::ShipyardFields::body(ui, &mut scene.shipyard));
+        changed |= Fields::section(ui, "Hostile marks", false, |ui| super::hostile_mark_inspector::HostileMarkFields::body(ui, &mut scene.hostile_mark));
+        changed |= Fields::section(ui, "Hyperspace jumps", false, |ui| super::hyperspace_inspector::HyperspaceFields::body(ui, &mut scene.hyperspace_look));
+        let root = self.project_root.clone();
+        changed |= Fields::section(ui, "Sound (whole project)", false, |ui| super::sound_inspector::SoundFields::body(ui, &mut self.project_state.manifest.sounds, root.as_deref()));
+        changed |= Fields::section(ui, "Screens", false, |ui| super::screens_inspector::ScreensFields::body(ui, &mut scene.screens));
+        changed |= Fields::section(ui, "Ship controls", false, |ui| super::ship_look_inspector::ShipLookFields::controls(ui, &mut scene.ship_controls));
+        changed |= Fields::section(ui, "Engine flames", false, |ui| super::ship_look_inspector::ShipLookFields::flames(ui, &mut scene.engine_flames));
+        changed |= Fields::section(ui, "Asteroids", false, |ui| super::asteroid_inspector::AsteroidFields::body(ui, &mut scene.asteroids));
         changed |= Fields::section(ui, "Starting Variables", true, |ui| Self::variable_rows(ui, &mut scene.variables));
         changed |= Fields::section(ui, "Physics Engine", false, |ui| Self::engine_fields(ui, scene));
         changed |= Fields::section(ui, "Object Pools", false, |ui| Self::pool_rows(ui, scene));
@@ -39,7 +52,6 @@ impl QuartzForgeApp {
             open_background = ui.button("Edit Background").clicked();
             false
         });
-        let root = self.project_root.clone();
         changed |= Fields::section(ui, "Code File", false, |ui| {
             Self::source_file_picker(ui, "File", root.as_deref(), &mut self.status_line, &mut scene.source_file)
         });
@@ -103,10 +115,35 @@ impl QuartzForgeApp {
             fields.check("Follow", "The camera keeps an object in view", &mut camera.follow_enabled);
             if camera.follow_enabled {
                 fields.custom("Target", "", |ui| Self::target_picker(ui, &mut camera.follow_target, &names));
+                fields.ranged("Follow ease", "Share of the gap closed each tick: low trails smoothly, 1 locks on", &mut camera.follow_lerp, 0.01..=1.0);
             }
             fields.ranged("Start zoom", "1 shows the stage at its size", &mut camera.initial_zoom, 0.1..=8.0);
             if (camera.initial_zoom - 1.0).abs() > f32::EPSILON {
                 fields.check("Ease in", "Zoom smoothly at start instead of at once", &mut camera.smooth_initial_zoom);
+            }
+            fields.check("Keep inside stage", "The view stays inside the stage; off for open worlds such as space", &mut camera.bounded);
+            fields.check("Player zoom", "The player zooms with the mouse wheel (toward the cursor) and the - and = keys", &mut camera.player_zoom);
+            fields.pair_of("Zoom range", "Lowest and highest zoom the player can reach", &mut camera.zoom_range, 0.01);
+            fields.check("Roll to ground", "Near a round planet, turn the view so the ground under the followed object stays at the bottom", &mut camera.roll_to_ground);
+            let mut by_height = camera.altitude_zoom.is_some();
+            fields.check("Altitude zoom", "Near a round planet, zoom by the followed object's height: in at the ground, out in space", &mut by_height);
+            if by_height != camera.altitude_zoom.is_some() {
+                camera.altitude_zoom = by_height.then(crate::core::project::AltitudeZoomSpec::default);
+            }
+            if let Some(zoom) = &mut camera.altitude_zoom {
+                fields.ranged("Ground zoom", "The zoom at the surface", &mut zoom.ground, 0.05..=20.0);
+                fields.ranged("Space zoom", "The zoom high above", &mut zoom.space, 0.005..=4.0);
+                fields.ranged("Ease height", "Height over the ground, in planet radii, where the space zoom is reached", &mut zoom.height, 0.05..=20.0);
+            }
+            let mut attends = camera.attention_zoom.is_some();
+            fields.check("Attention zoom", "Hold the view in while hostiles are near the player, and frame new finds and hazards", &mut attends);
+            if attends != camera.attention_zoom.is_some() {
+                camera.attention_zoom = attends.then(crate::core::project::AttentionZoomSpec::default);
+            }
+            if let Some(zoom) = &mut camera.attention_zoom {
+                fields.ranged("Hostile reach", "World units round the player a hostile frames the fight from", &mut zoom.hostile_reach, 50.0..=100_000.0);
+                fields.ranged("Fight view", "The least the view shows round the player in a fight, so both ships read clearly", &mut zoom.fight_view, 20.0..=100_000.0);
+                fields.ranged("Frame finds", "Seconds a new find or hazard is framed with the player", &mut zoom.frame_for, 0.0..=30.0);
             }
             fields.check("Show frame", "Draw the camera's view in the scene view", &mut canvas.show_camera_frame);
             fields.pair("Position", "", (&mut canvas.camera_x, &mut canvas.camera_y), 1.0);
@@ -164,7 +201,7 @@ impl QuartzForgeApp {
             changed = true;
         }
         if ui.button("Add Variable").clicked() {
-            let name = (1..).map(|n| format!("var_{n}")).find(|name| !variables.iter().any(|declared| &declared.name == name)).unwrap_or_default();
+            let name = (1..=variables.len() + 1).map(|n| format!("var_{n}")).find(|name| !variables.iter().any(|declared| &declared.name == name)).unwrap_or_default();
             variables.push(SceneVariable { name, value: QuartzExpr { kind: QuartzExprKind::I32, raw: "0".to_owned() } });
             changed = true;
         }
@@ -186,6 +223,7 @@ impl QuartzForgeApp {
                 fields.choice("Feel", "", &mut canvas.crystalline_profile, &profiles);
                 fields.choice("Quality", "More solver steps: steadier stacks, more CPU", &mut canvas.crystalline_quality, &qualities);
             }
+            fields.check("Pixel art", "Object pictures, animations and mount art draw with hard pixels instead of smoothed", &mut canvas.pixel_art);
         })
     }
 

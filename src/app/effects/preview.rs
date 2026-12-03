@@ -2,6 +2,7 @@
 //! the editor shows exactly what the game draws: the same shader, blending and timing.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use quartz_project::effect_engine::EffectBridge;
@@ -25,6 +26,10 @@ pub(in crate::app) enum Backdrop {
 #[derive(Default)]
 pub(in crate::app) struct SourceCache {
     sources: HashMap<String, Arc<ProjectSource>>,
+    /// Pictures project shaders sample, by project-relative path; `None` for one that will not load.
+    pictures: HashMap<String, Option<Arc<RgbaImage>>>,
+    /// The open project's folder, which pictures are read from.
+    root: Option<PathBuf>,
 }
 
 /// A project shader to draw: the shader, the object's choice of it and the tint.
@@ -53,6 +58,27 @@ pub(in crate::app) struct EffectPreview {
 }
 
 impl SourceCache {
+    /// The picture at project-relative `path`, read once; `None` for no path or one that will not load.
+    pub fn picture(&mut self, path: &str) -> Option<Arc<RgbaImage>> {
+        let path = path.trim();
+        if path.is_empty() {
+            return None;
+        }
+        let root = self.root.clone();
+        self.pictures
+            .entry(path.to_owned())
+            .or_insert_with(|| root.and_then(|root| image::open(root.join(path)).ok()).map(|picture| Arc::new(picture.to_rgba8())))
+            .clone()
+    }
+
+    /// Point the cache at a project's folder, forgetting pictures read from another.
+    pub fn set_root(&mut self, root: Option<PathBuf>) {
+        if self.root != root {
+            self.pictures.clear();
+            self.root = root;
+        }
+    }
+
     /// The kept source for `name` when its text is `wgsl`, else a new one that replaces it.
     pub fn source(&mut self, name: &str, wgsl: String) -> Arc<ProjectSource> {
         if let Some(kept) = self.sources.get(name).filter(|kept| kept.wgsl == wgsl) {
@@ -131,6 +157,11 @@ impl EffectPreview {
         ui.ctx().request_repaint();
     }
 
+    /// Read the pictures project shaders sample from `root`, the open project's folder.
+    pub fn set_project_root(&mut self, root: Option<PathBuf>) {
+        self.sources.set_root(root);
+    }
+
     /// A project shader at `size` scene pixels, as the game draws it.
     pub fn show_project(&mut self, ui: &mut egui::Ui, look: &ProjectLook<'_>, size: (f32, f32)) {
         let items = self.project_items(look, size);
@@ -140,7 +171,10 @@ impl EffectPreview {
 
     fn project_items(&mut self, look: &ProjectLook<'_>, size: (f32, f32)) -> Vec<(Area, Item)> {
         let source = self.sources.source(&look.asset.name, look.asset.wgsl());
-        let sprite = ShaderBridge::effect(look.choice, Some(source)).sprite(look.color, 1.0);
+        let mut effect = ShaderBridge::effect(look.choice, Some(source));
+        effect.image = self.sources.picture(&look.choice.image);
+        effect.third = self.sources.picture(&look.choice.third_image);
+        let sprite = effect.sprite(look.color, 1.0);
         self.framed(sprite, size)
     }
 
