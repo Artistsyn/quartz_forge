@@ -78,6 +78,7 @@ impl DataTools {
                     "events": scene.events.iter().map(|event| json!({ "id": event.id, "file": format!("{base}/events/{}.json", event.id) })).collect::<Vec<_>>(),
                     "logic_trees": scene.logic_trees.iter().map(|tree| json!({ "id": tree.id, "file": format!("{base}/logic/{}.json", tree.id) })).collect::<Vec<_>>(),
                     "variables": scene.variables.len(),
+                    "touchless": scene.touch.as_ref().map(|touch| touch.touchless(&scene.objects)).unwrap_or_default(),
                 })
             })
             .collect();

@@ -139,7 +139,7 @@ impl OutpostFields {
     }
 
     /// Goods as `iron ore 3, scrap 4`; a name without a count is one unit.
-    fn goods(text: &str, hint: &str, fields: &mut Fields<'_>, goods: &mut BTreeMap<String, u32>) {
+    pub(super) fn goods(text: &str, hint: &str, fields: &mut Fields<'_>, goods: &mut BTreeMap<String, u32>) {
         let mut written = goods.iter().map(|(name, units)| format!("{name} {units}")).collect::<Vec<_>>().join(", ");
         fields.text(text, hint, &mut written);
         *goods = Self::read_goods(&written);

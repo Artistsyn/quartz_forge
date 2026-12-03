@@ -27,6 +27,7 @@ impl TractorFields {
             fields.ranged("Cone", "Degrees either side of the nose it catches in", &mut tractor.cone, 0.0..=180.0);
             Self::names(fields, "Catches tags", "Tags it may catch, separated by commas; empty catches any free body", &mut tractor.tags);
             Self::names(fields, "Keys", "Key names that engage it, separated by commas; empty leaves it to game code", &mut tractor.keys);
+            fields.check("Aimed", "Catches along the player's aim (the touch tractor stick, or the mouse) instead of its nose", &mut tractor.aimed);
             fields.ranged("Beam width", "World units", &mut tractor.width, 1.0..=400.0);
             let [red, green, blue] = tractor.color;
             let mut rgba = [red, green, blue, 255];

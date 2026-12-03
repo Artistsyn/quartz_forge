@@ -87,6 +87,7 @@ impl GasGiantFields {
                     fields.ranged("Begins at", "How deep, a share of the radius: 0 is the edge of the clouds, 1 the middle", &mut layer.top, 0.0..=0.99);
                     fields.ranged("Raw gas", "A second", &mut layer.gas, 0.01..=100.0);
                     fields.ranged("Rare gas", "A second for each unit of intake", &mut layer.rare, 0.0..=100.0);
+                    fields.text("Rare gas is", "The cargo it loads as; empty: the giant's own", &mut layer.rare_gas);
                     fields.ranged("Wind", "How hard it can push, world units a second squared", &mut layer.wind, 0.0..=1000.0);
                     fields.ranged("Drag", "The share of its speed a second a ship loses", &mut layer.drag, 0.0..=10.0);
                     fields.ranged("Lightning", "Strikes a minute near the player", &mut layer.strikes, 0.0..=60.0);
@@ -152,6 +153,7 @@ impl GasGiantFields {
         ui.separator();
         Fields::grid(ui, "gas_safety", |fields| {
             fields.text("Rare gas", "The cargo its rare gas is", &mut giant.harvest.rare);
+            fields.text("Storm gas", "The cargo the great storm's rare gas is; empty: the giant's own", &mut giant.harvest.storm);
             fields.ranged("Most intake", "The most intake that helps", &mut giant.harvest.intake_most, 0.0..=100.0);
             fields.ranged("Things float at", "How deep wrecks, loot and what nobody flies float, a share of the radius", &mut giant.refuge.depth, 0.001..=1.0);
             fields.ranged("Lift", "How fast they rise there, world units a second", &mut giant.refuge.lift, 1.0..=10_000.0);

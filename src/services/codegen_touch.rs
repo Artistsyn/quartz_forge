@@ -21,10 +21,11 @@ impl TouchCodegen {
             let pictures = Self::pictures(&stick.base_image, &stick.knob_image);
             pad.push_str(&format!(".with_stick(quartz::touch_pad::TouchStick::named(({left:?}, {top:?}, {right:?}, {bottom:?}), {:?}, [{ways}]){pictures})", stick.reach));
         }
-        if let Some(aim) = &touch.aim {
+        for (method, aim) in [("with_aim", &touch.aim), ("with_tractor", &touch.tractor)] {
+            let Some(aim) = aim else { continue };
             let pictures = Self::pictures(&aim.base_image, &aim.knob_image);
             let icon = if aim.icon.is_empty() { String::new() } else { format!(".with_icon({})", Self::glyph(&aim.icon)) };
-            pad.push_str(&format!(".with_aim(quartz::touch_pad::AimStick::named(&{}, ({:?}, {:?}), {:?}){icon}{pictures})", Self::names(&aim.keys), aim.centre[0], aim.centre[1], aim.reach));
+            pad.push_str(&format!(".{method}(quartz::touch_pad::AimStick::named(&{}, ({:?}, {:?}), {:?}){icon}{pictures})", Self::names(&aim.keys), aim.centre[0], aim.centre[1], aim.reach));
         }
         if let Some(direction) = &touch.direction {
             let ways = [&direction.up, &direction.down, &direction.left, &direction.right].map(|names| format!("&{}", Self::names(names))).join(", ");
@@ -181,7 +182,7 @@ impl TouchCodegen {
     fn read_statement(stmt: &Stmt) -> Option<TouchControlsSpec> {
         let Expr::Call(some) = Self::pad_call(stmt)? else { return None };
         let (_, methods) = CombatCodegen::chain(some.args.first()?)?;
-        let mut touch = TouchControlsSpec { stick: None, aim: None, direction: None, buttons: Vec::new(), menu: None };
+        let mut touch = TouchControlsSpec { stick: None, aim: None, tractor: None, direction: None, buttons: Vec::new(), menu: None };
         for method in methods {
             let Some(argument) = method.args.first() else { continue };
             let (named, mut pictures) = Self::split_pictures(argument);
@@ -195,6 +196,9 @@ impl TouchCodegen {
                 }
                 ("with_aim", [keys, centre, reach]) => {
                     touch.aim = Self::read_aim(keys, centre, reach).map(|aim| TouchAimSpec { base_image: picture(), knob_image: picture(), icon: icon.clone(), ..aim });
+                }
+                ("with_tractor", [keys, centre, reach]) => {
+                    touch.tractor = Self::read_aim(keys, centre, reach).map(|aim| TouchAimSpec { base_image: picture(), knob_image: picture(), icon: icon.clone(), ..aim });
                 }
                 ("with_direction", [centre, reach, ways]) => {
                     touch.direction = Self::read_direction(centre, reach, ways).map(|direction| TouchDirectionSpec { image: picture(), ..direction });
@@ -345,6 +349,7 @@ mod tests {
         touch.buttons.push(TouchButtonSpec { keys: vec!["shift".into(), "e".into()], image: "assets/ui/boost.png".into(), ..TouchButtonSpec::default() });
         touch.stick = Some(TouchStickSpec { base_image: "assets/ui/stick_base.png".into(), knob_image: "assets/ui/stick_knob.png".into(), ..TouchStickSpec::default() });
         touch.aim = Some(TouchAimSpec { keys: vec!["space".into(), "f".into()], centre: [3300.5, 1700.0], reach: 210.0, base_image: "assets/ui/aim_base.png".into(), knob_image: "assets/ui/aim_knob.png".into(), icon: "target".into() });
+        touch.tractor = Some(TouchAimSpec { keys: vec!["r".into()], centre: [3540.0, 880.5], reach: 170.0, icon: "tractor".into(), ..TouchAimSpec::default() });
         touch.direction = Some(TouchDirectionSpec { centre: [500.5, 1600.0], reach: 320.0, up: vec!["w".into(), "up".into()], image: "assets/ui/dpad.png".into(), ..TouchDirectionSpec::default() });
         scene.touch = Some(touch.clone());
         let line = TouchCodegen::scene_lines(&scene);

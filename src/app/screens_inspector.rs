@@ -1,7 +1,10 @@
 //! A game's screens in the inspector: what each kind of screen holds of the world while open, the
 //! glass look, and the station screen docking opens (its hangar picture, ship pad, fuel hose,
-//! whether docking sells and mends by itself, the own-facility discount and the refuel rate), the
-//! base screen, and which settings the Settings screen offers.
+//! whether docking sells and mends by itself, the own-facility discount, the refuel rate and the
+//! goods marked junk or kept by hand), the base screen, and which settings the Settings screen
+//! offers.
+
+use std::collections::BTreeMap;
 
 use eframe::egui;
 
@@ -108,6 +111,7 @@ impl ScreensFields {
             fields.ranged("Own discount", "The share off repairs at the player's own facility (a base pad)", &mut screen.own_discount, 0.0..=1.0);
             fields.number("Refuel rate", "Units of drive fuel a second the hose pumps", &mut screen.refuel_rate, 0.1);
             fields.text("Kind words", "Words above the station's name", &mut screen.kind_words);
+            Self::junk_marks(fields, &mut screen.junk_override);
             Self::icons(fields, &mut screen.icons);
             Self::hose(fields, &mut screen.hose);
         });
@@ -185,6 +189,23 @@ impl ScreensFields {
             fields.choice(&format!("{} icon", place.replace('_', " ")), "A thin line icon drawn crisp at any size", &mut picked, &options);
             if picked != name.as_str() {
                 *name = picked.to_owned();
+            }
+        }
+    }
+
+    /// The goods marked junk or kept by hand, each as names separated by commas; every other good
+    /// is junk when no part, recipe or base takes it.
+    fn junk_marks(fields: &mut Fields<'_>, marks: &mut BTreeMap<String, bool>) {
+        for (label, hint, is_junk) in [
+            ("Always junk", "Goods \"Sell all junk\" sells though something uses them, separated by commas", true),
+            ("Never junk", "Goods \"Sell all junk\" keeps though nothing uses them (story goods), separated by commas", false),
+        ] {
+            let mut line = marks.iter().filter(|(_, marked)| **marked == is_junk).map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", ");
+            fields.text(label, hint, &mut line);
+            let named: Vec<String> = line.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect();
+            marks.retain(|name, marked| *marked != is_junk || named.contains(name));
+            for name in named {
+                marks.insert(name, is_junk);
             }
         }
     }

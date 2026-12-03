@@ -3,6 +3,8 @@
 //! survive the round trip. `set_screen_rules` is always written for a scene with screens, so a
 //! scene whose screens are all the engine's still reads back as having them.
 
+use std::collections::BTreeMap;
+
 use syn::punctuated::Punctuated;
 use syn::{Expr, ExprStruct, ItemFn, Lit, Member, Stmt, Token};
 
@@ -146,9 +148,37 @@ impl ScreensCodegen {
             },
         );
         format!(
-            "quartz::screen::StationScreen {{ backdrop: {backdrop}, pad: quartz::screen::ShipPad {{ x: {x:?}, deck: {deck:?}, width: {width:?}, height: {height:?} }}, hose: {hose}, auto_sell: {}, auto_repair: {}, own_discount: {:?}, refuel_rate: {:?}, kind_words: {:?}.to_owned(), icons: {} }}",
-            station.auto_sell, station.auto_repair, station.own_discount, station.refuel_rate, station.kind_words, Self::icons_expr(&station.icons)
+            "quartz::screen::StationScreen {{ backdrop: {backdrop}, pad: quartz::screen::ShipPad {{ x: {x:?}, deck: {deck:?}, width: {width:?}, height: {height:?} }}, hose: {hose}, auto_sell: {}, auto_repair: {}, own_discount: {:?}, refuel_rate: {:?}, kind_words: {:?}.to_owned(), icons: {}, junk_override: {} }}",
+            station.auto_sell,
+            station.auto_repair,
+            station.own_discount,
+            station.refuel_rate,
+            station.kind_words,
+            Self::icons_expr(&station.icons),
+            Self::junk_expr(&station.junk_override)
         )
+    }
+
+    fn junk_expr(marks: &BTreeMap<String, bool>) -> String {
+        if marks.is_empty() {
+            return "std::collections::BTreeMap::new()".to_owned();
+        }
+        let pairs: Vec<String> = marks.iter().map(|(name, is_junk)| format!("({name:?}.to_owned(), {is_junk})")).collect();
+        format!("[{}].into_iter().collect()", pairs.join(", "))
+    }
+
+    /// The junk marks of `[("good".to_owned(), true), ..].into_iter().collect()`; none for anything else.
+    fn read_junk(expr: &Expr) -> BTreeMap<String, bool> {
+        let mut list = expr;
+        while let Expr::MethodCall(call) = list {
+            list = &call.receiver;
+        }
+        let pair = |item: &Expr| {
+            let Expr::Tuple(tuple) = item else { return None };
+            let name = LandmarkCodegen::words(tuple.elems.first()?)?;
+            Some((name, Self::boolean(tuple.elems.get(1)?)?))
+        };
+        Self::items(list).iter().filter_map(pair).collect()
     }
 
     fn icons_expr(icons: &SceneStationIcons) -> String {
@@ -291,6 +321,7 @@ impl ScreensCodegen {
             refuel_rate: Self::number(written, "refuel_rate").unwrap_or(defaults.refuel_rate),
             kind_words: Self::field(written, "kind_words").and_then(LandmarkCodegen::words).unwrap_or(defaults.kind_words),
             icons: Self::field(written, "icons").and_then(Self::read_icons).unwrap_or(defaults.icons),
+            junk_override: Self::field(written, "junk_override").map(Self::read_junk).unwrap_or_default(),
         })
     }
 
@@ -416,6 +447,7 @@ mod tests {
                 refuel_rate: 3.5,
                 kind_words: "TRADE HUB".into(),
                 icons: SceneStationIcons { trade: "crate".into(), missions: "none".into(), threats: "check".into(), ..SceneStationIcons::default() },
+                junk_override: [("salvage".to_owned(), false), ("storm gas".to_owned(), true)].into_iter().collect(),
             }),
             base: Some(SceneOutpostScreen { zoom: [0.5, 4.0], pad_clearance: 2, icons: [("turn".to_owned(), "plus".to_owned()), ("leave".to_owned(), "none".to_owned()), ("store".to_owned(), "flag".to_owned())].into_iter().collect() }),
             settings: Some(SceneSettings { shown: ["quality", "master", "left_handed", "reset_hints"].map(str::to_owned).to_vec(), reach: [280.0, 610.0] }),

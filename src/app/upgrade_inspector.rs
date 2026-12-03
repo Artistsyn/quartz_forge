@@ -35,9 +35,10 @@ impl OfferFields {
     pub(super) fn list(ui: &mut egui::Ui, offers: &mut Vec<ObjectOffer>) -> bool {
         let mut changed = false;
         let mut gone = None;
-        for (index, offer) in offers.iter_mut().enumerate() {
+        let problems: Vec<Vec<String>> = offers.iter().map(|offer| offer.problems_among(offers)).collect();
+        for ((index, offer), problems) in offers.iter_mut().enumerate().zip(problems) {
             changed |= Fields::grid(ui, &format!("station_offer_{index}"), |fields| Self::offer(fields, offer));
-            for problem in offer.problems() {
+            for problem in problems {
                 ui.colored_label(egui::Color32::YELLOW, problem);
             }
             if ui.button("Remove this upgrade").clicked() {
@@ -67,6 +68,8 @@ impl OfferFields {
         offer.stock = (stock > 0).then_some(stock);
         fields.check("Each station its own", "Each station counts its own sales; otherwise what stays on the ship counts wherever it was bought", &mut offer.per_station);
         fields.text("Picture", "Its picture on the station screen's trade cards, a project path (pixel art); empty shows words alone", &mut offer.art);
+        fields.text("After", "The label of the offer on this list that must be sold out first (a line's next step); empty is always sold", &mut offer.after);
+        super::base_inspector::OutpostFields::goods("Materials", "Units of each material (a cargo good) every purchase takes besides its credits, from the hold then the stockpile, as \"deepglow 4, storm gas 6\"; they do not grow with the price", fields, &mut offer.materials);
         let mut has_older = offer.older_amount.is_some();
         fields.check("Amount changed", "Players who bought it in an older save keep what it gave then", &mut has_older);
         if has_older != offer.older_amount.is_some() {

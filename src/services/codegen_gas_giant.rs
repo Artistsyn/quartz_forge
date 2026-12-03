@@ -136,17 +136,17 @@ mod tests {
     fn a_giant_and_gear_are_written_and_read_back_unchanged() {
         let mut blueprint = QuartzObjectBlueprint::new("giant".into(), "giant".into());
         assert!(GasGiantCodegen::object_lines(&blueprint).is_empty());
-        let layer = |name: &str, top: f32| ObjectGasLayer { name: name.into(), top, gas: 0.35, rare: 0.1, wind: 26.0, drag: 0.45, strikes: 8.0, dark: 0.15 };
+        let layer = |name: &str, top: f32| ObjectGasLayer { name: name.into(), top, gas: 0.35, rare: 0.1, rare_gas: String::new(), wind: 26.0, drag: 0.45, strikes: 8.0, dark: 0.15 };
         let full = ObjectGasGiant {
             air: 0.09,
             core: 0.37,
             seed: 18_446_744_073_709_551_615,
-            layers: vec![layer("cloud \"tops\"", 0.0), layer("deep", 0.55)],
+            layers: vec![layer("cloud \"tops\"", 0.0), ObjectGasLayer { rare: 0.03, rare_gas: "deep\"glow".into(), ..layer("deep", 0.55) }],
             storm: Some(ObjectGreatStorm { bearing: -33.3, width: 48.0, top: 0.15, bottom: 0.6, rare: 0.16, wind: 36.0, strikes: 14.0 }),
             weather: ObjectGasWeather { day: 840.0, wind_period: 95.5 },
             lightning: ObjectLightning { gap: 3.2, warning: 1.6, reach: 71.0, scatter: 52.0, damage: 41.0, sight: 1300.0 },
             pressure: ObjectPressure { bare: 0.31, per_hull: 0.0016, most: 0.88, frames_most: 0.2, damage: 14.0 },
-            harvest: ObjectGasHarvest { rare: "storm gas".into(), intake_most: 3.0 },
+            harvest: ObjectGasHarvest { rare: "storm gas".into(), storm: "squall gas".into(), intake_most: 3.0 },
             refuge: ObjectCloudRefuge { depth: 0.06, lift: 150.0 },
             flying: ObjectCloudFlying { react: 1.7, spare: 22.0, gauge_from: 0.5, pilots_to: 0.28 },
             looks: ObjectGasLooks {

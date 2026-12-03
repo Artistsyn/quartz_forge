@@ -4,6 +4,7 @@
 use eframe::egui;
 
 use super::fields::Fields;
+use crate::core::quartz_domain::QuartzObjectBlueprint;
 use crate::core::touch_controls::{MenuTileSpec, PauseMenuSpec, TouchAimSpec, TouchButtonSpec, TouchControlsSpec, TouchDirectionSpec, TouchMenuSpec, TouchStickSpec, CONTROL_GLYPHS};
 
 pub(super) struct TouchFields;
@@ -31,6 +32,14 @@ impl TouchFields {
         })
     }
 
+    /// Each keyed ability in the scene that no control holds and no Menu tile taps: a phone player
+    /// could never use it (any game with touch controls).
+    pub(super) fn touchless(ui: &mut egui::Ui, touch: Option<&TouchControlsSpec>, objects: &[QuartzObjectBlueprint]) {
+        for missing in touch.map(|touch| touch.touchless(objects)).unwrap_or_default() {
+            ui.colored_label(egui::Color32::from_rgb(230, 170, 90), format!("no touch route: {missing}"));
+        }
+    }
+
     /// The section's body: on or off, then the stick and the buttons.
     pub(super) fn body(ui: &mut egui::Ui, touch: &mut Option<TouchControlsSpec>) -> bool {
         let mut on = touch.is_some();
@@ -44,7 +53,9 @@ impl TouchFields {
         let Some(controls) = touch else { return changed };
         changed |= Self::stick(ui, &mut controls.stick);
         ui.separator();
-        changed |= Self::aim(ui, &mut controls.aim);
+        changed |= Self::aim(ui, &mut controls.aim, false);
+        ui.separator();
+        changed |= Self::aim(ui, &mut controls.tractor, true);
         ui.separator();
         changed |= Self::direction(ui, &mut controls.direction);
         let mut removed = None;
@@ -133,14 +144,19 @@ impl TouchFields {
         changed
     }
 
-    fn aim(ui: &mut egui::Ui, aim: &mut Option<TouchAimSpec>) -> bool {
+    fn aim(ui: &mut egui::Ui, aim: &mut Option<TouchAimSpec>, is_tractor: bool) -> bool {
         let mut on = aim.is_some();
-        let mut changed = Fields::grid(ui, "scene_touch_aim", |fields| {
-            fields.check("Aim stick", "Fixed in place: its push aims swivel and turret guns and drills, and past a small dead zone it holds its keys (fire)", &mut on);
+        let (id, title, hint, keys) = if is_tractor {
+            ("scene_touch_tractor", "Tractor stick", "Fixed in place, shown while the flown body has a tractor: its push aims an aimed tractor beam, and past a small dead zone it holds the tractor's keys", "Tractor keys")
+        } else {
+            ("scene_touch_aim", "Aim stick", "Fixed in place: its push aims swivel and turret guns and drills, and past a small dead zone it holds its keys (fire)", "Fire keys")
+        };
+        let mut changed = Fields::grid(ui, id, |fields| {
+            fields.check(title, hint, &mut on);
             let Some(aim) = aim.as_mut() else { return };
             fields.pair_of("Centre", "Its middle, virtual units", &mut aim.centre, 4.0);
             fields.ranged("Reach", "How far a full push goes, virtual units", &mut aim.reach, 40.0..=800.0);
-            Self::keys(fields, "Fire keys", &mut aim.keys);
+            Self::keys(fields, keys, &mut aim.keys);
             fields.text("Ring picture", "Image file drawn as the ring, project-relative; set both pictures or neither", &mut aim.base_image);
             fields.text("Knob picture", "Image file drawn as the knob, project-relative", &mut aim.knob_image);
             fields.text("Icon", &format!("A glass ring round a glass knob with this icon when there are no pictures: {}", CONTROL_GLYPHS.join(", ")), &mut aim.icon);

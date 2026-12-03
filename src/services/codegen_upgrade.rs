@@ -53,8 +53,10 @@ impl UpgradeCodegen {
         let older = offer.older_amount.map(|amount| format!(".with_older_amount(Some({amount:?}))")).unwrap_or_default();
         let apart = if offer.per_station { ".with_per_station(true)" } else { "" };
         let art = if offer.art.trim().is_empty() { String::new() } else { format!(".with_art({})", crate::services::codegen_screens::ScreensCodegen::picture_expr(&offer.art)) };
+        let materials: String = offer.materials.iter().map(|(name, units)| format!(".with_material({name:?}, {units})")).collect();
+        let after = if offer.after.trim().is_empty() { String::new() } else { format!(".with_after({:?})", offer.after) };
         format!(
-            "quartz::upgrade::Offer::new({:?}, {}, {upgrade}).with_growth({:?}).with_stock({stock}){older}{apart}{art}",
+            "quartz::upgrade::Offer::new({:?}, {}, {upgrade}).with_growth({:?}).with_stock({stock}){older}{apart}{art}{materials}{after}",
             offer.label, offer.price, offer.growth
         )
     }
@@ -88,6 +90,12 @@ impl UpgradeCodegen {
                 ("with_older_amount", [Expr::Call(some)]) => offer.older_amount = some.args.first().and_then(MotionCodegen::number),
                 ("with_per_station", [Expr::Lit(literal)]) => offer.per_station = matches!(&literal.lit, syn::Lit::Bool(is_set) if is_set.value),
                 ("with_art", [art]) => offer.art = crate::services::codegen_screens::ScreensCodegen::included_path(art),
+                ("with_after", [label]) => offer.after = LandmarkCodegen::words(label).unwrap_or_default(),
+                ("with_material", [name, units]) => {
+                    if let (Some(name), Some(units)) = (LandmarkCodegen::words(name), MotionCodegen::number(units)) {
+                        *offer.materials.entry(name).or_default() += Self::count(units);
+                    }
+                }
                 _ => {}
             }
         }
@@ -102,15 +110,17 @@ impl UpgradeCodegen {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
 
     #[test]
     fn offers_are_written_and_read_back_unchanged() {
         let offers = vec![
-            ObjectOffer { label: "Hold +100".into(), price: 150, growth: 1.6, kind: UpgradeKind::HoldRoom, amount: 100.0, stock: Some(5), older_amount: None, per_station: true, art: "assets/station/goods/hold.png".into() },
-            ObjectOffer { label: "Thrust +10%".into(), price: 160, growth: 1.5, kind: UpgradeKind::Thrust, amount: 0.1, stock: None, older_amount: None, per_station: false, art: String::new() },
-            ObjectOffer { label: "Laser drill +0.25".into(), price: 90, growth: 1.5, kind: UpgradeKind::DigPower, amount: 0.25, stock: Some(6), older_amount: Some(0.5), per_station: false, art: "assets/parts/kit/laser.png".into() },
-            ObjectOffer { label: "Construction module".into(), price: 500, growth: 1.0, kind: UpgradeKind::Constructor, amount: 0.0, stock: Some(1), older_amount: None, per_station: false, art: String::new() },
+            ObjectOffer { label: "Hold +100".into(), price: 150, growth: 1.6, kind: UpgradeKind::HoldRoom, amount: 100.0, stock: Some(5), older_amount: None, per_station: true, art: "assets/station/goods/hold.png".into(), materials: BTreeMap::new(), after: String::new() },
+            ObjectOffer { label: "Thrust +10%".into(), price: 160, growth: 1.5, kind: UpgradeKind::Thrust, amount: 0.1, stock: None, older_amount: None, per_station: false, art: String::new(), materials: [("rime gas".to_owned(), 8), ("copper wire".to_owned(), 2)].into_iter().collect(), after: "Engines \"+10%\"".into() },
+            ObjectOffer { label: "Laser drill +0.25".into(), price: 90, growth: 1.5, kind: UpgradeKind::DigPower, amount: 0.25, stock: Some(6), older_amount: Some(0.5), per_station: false, art: "assets/parts/kit/laser.png".into(), materials: [("deep \"blue\" glow".to_owned(), 1)].into_iter().collect(), after: String::new() },
+            ObjectOffer { label: "Construction module".into(), price: 500, growth: 1.0, kind: UpgradeKind::Constructor, amount: 0.0, stock: Some(1), older_amount: None, per_station: false, art: String::new(), materials: BTreeMap::new(), after: String::new() },
         ];
         let written = UpgradeCodegen::offers_expr(&offers);
         let call: Expr = syn::parse_str(&format!("station{written}")).unwrap_or_else(|error| panic!("{error}: {written}"));

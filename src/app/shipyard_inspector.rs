@@ -36,6 +36,7 @@ impl ShipyardFields {
             fields.custom("Cell pixels", "Pixels across a grid cell in the parts' art", |ui| ui.add(DragValue::new(&mut yard.cell).range(1..=64)).changed());
             fields.ranged("Scale", "World units a picture pixel covers", &mut yard.scale, 0.05..=16.0);
             fields.custom("Outline", "One outline round each built ship, beside its bright edges", |ui| Self::outline(ui, &mut yard.outline));
+            fields.custom("Pressure frames that count", "Only a ship's strongest this many pressure frames add depth; 0 counts every one", |ui| Self::frames_counted(ui, &mut yard.frames_counted));
         });
         ui.heading("Shipyard tiers");
         let tiers = ListLabels { remove: "Remove tier", add: "Add tier" };
@@ -173,6 +174,13 @@ impl ShipyardFields {
             }
         }
         (structure, modules)
+    }
+
+    fn frames_counted(ui: &mut egui::Ui, counted: &mut Option<u32>) -> bool {
+        let mut most = counted.unwrap_or(0);
+        let changed = ui.add(DragValue::new(&mut most).range(0..=16)).changed();
+        *counted = (most > 0).then_some(most);
+        changed
     }
 
     fn retired(ui: &mut egui::Ui, index: usize, (old, replacement): &mut (String, String)) -> bool {

@@ -28,7 +28,11 @@ impl QuartzForgeApp {
         let mut changed = Self::scene_identity(ui, scene);
         changed |= Fields::section(ui, "Stage", true, |ui| Self::stage_fields(ui, scene));
         changed |= Fields::section(ui, "Camera", true, |ui| Self::camera_fields(ui, scene));
-        changed |= Fields::section(ui, "Touch controls", false, |ui| super::touch_inspector::TouchFields::body(ui, &mut scene.touch));
+        changed |= Fields::section(ui, "Touch controls", false, |ui| {
+            let is_changed = super::touch_inspector::TouchFields::body(ui, &mut scene.touch);
+            super::touch_inspector::TouchFields::touchless(ui, scene.touch.as_ref(), &scene.objects);
+            is_changed
+        });
         changed |= Fields::section(ui, "Pause menu", false, |ui| super::touch_inspector::TouchFields::pause(ui, &mut scene.pause));
         changed |= Fields::section(ui, "Deep-space decor", false, |ui| super::decor_inspector::DecorFields::body(ui, &mut scene.decor));
         changed |= Fields::section(ui, "Galaxy", false, |ui| super::galaxy_inspector::GalaxyFields::body(ui, &mut scene.galaxy));

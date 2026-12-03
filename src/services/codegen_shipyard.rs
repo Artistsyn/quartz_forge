@@ -37,13 +37,14 @@ impl ShipyardCodegen {
             let _ = write!(out, ".with_retired({old:?}, {written})");
             out
         });
+        let counted = yard.frames_counted.map_or_else(String::new, |most| format!(".with_frames_counted(Some({most}))"));
         let fits: String = yard.fits.iter().map(Self::fit_line).collect();
         let tiers = yard.tiers.iter().map(|frame| format!("({}, {})", frame[0], frame[1])).collect::<Vec<_>>().join(", ");
         let outline = yard.outline.map_or_else(|| "None".to_owned(), |[red, green, blue]| format!("Some([{red}, {green}, {blue}])"));
         let themes = yard.themes.iter().map(Self::theme_expr).collect::<Vec<_>>().join(", ");
         let samples = yard.samples.iter().map(Self::design_expr).collect::<Vec<_>>().join(", ");
         format!(
-            "    canvas.set_shipyard(Some(quartz::shipyard::Shipyard {{ catalogue: quartz::shipyard::PartCatalogue::new(){pieces}{modules}{retired}, cell: {}, scale: {:?}, art: [{art}].into_iter().collect(), tiers: vec![{tiers}], outline: {outline}, themes: vec![{themes}], samples: vec![{samples}] }}));\n{fits}",
+            "    canvas.set_shipyard(Some(quartz::shipyard::Shipyard {{ catalogue: quartz::shipyard::PartCatalogue::new(){pieces}{modules}{retired}{counted}, cell: {}, scale: {:?}, art: [{art}].into_iter().collect(), tiers: vec![{tiers}], outline: {outline}, themes: vec![{themes}], samples: vec![{samples}] }}));\n{fits}",
             yard.cell, yard.scale
         )
     }
@@ -327,7 +328,7 @@ impl ShipyardCodegen {
         let scale = Self::field(written, "scale").and_then(MotionCodegen::number).unwrap_or(1.0);
         let (_, links) = CombatCodegen::chain(Self::field(written, "catalogue")?)?;
         let first_argument = |method: &'static str| links.iter().filter(move |link| link.method == method).filter_map(|link| link.args.first());
-        let mut yard = SceneShipyard { cell: pixels, scale, pieces: first_argument("with_piece").filter_map(Self::read_piece).collect(), modules: first_argument("with_module").filter_map(Self::read_module).collect(), fits: Vec::new(), tiers: Self::read_tiers(Self::field(written, "tiers")), outline: Self::read_outline(Self::field(written, "outline")), themes: Self::read_themes(Self::field(written, "themes")), samples: Self::read_samples(Self::field(written, "samples")), retired: Self::read_retired(&links) };
+        let mut yard = SceneShipyard { cell: pixels, scale, pieces: first_argument("with_piece").filter_map(Self::read_piece).collect(), modules: first_argument("with_module").filter_map(Self::read_module).collect(), fits: Vec::new(), tiers: Self::read_tiers(Self::field(written, "tiers")), outline: Self::read_outline(Self::field(written, "outline")), themes: Self::read_themes(Self::field(written, "themes")), samples: Self::read_samples(Self::field(written, "samples")), retired: Self::read_retired(&links), frames_counted: Self::read_frames_counted(&links) };
         Self::read_art(Self::field(written, "art"), &mut yard);
         Some(yard)
     }
@@ -345,6 +346,16 @@ impl ShipyardCodegen {
             Some((LandmarkCodegen::words(old)?, replacement))
         });
         retired.collect()
+    }
+
+    /// The `n` of a `.with_frames_counted(Some(n))` link, or none.
+    fn read_frames_counted(links: &[&ExprMethodCall]) -> Option<u32> {
+        let link = links.iter().find(|link| link.method == "with_frames_counted")?;
+        let Expr::Call(some) = link.args.first()? else { return None };
+        let most = MotionCodegen::number(some.args.first()?)?;
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a count of frames")]
+        let counted = most.max(0.0) as u32;
+        Some(counted)
     }
 
     /// The colour in `Some([red, green, blue])`, or none.
@@ -521,7 +532,7 @@ mod tests {
             SceneTheme { id: "ember".into(), name: "Ember".into(), primary: [200, 70, 40], secondary: [60, 40, 30], trim: [250, 200, 90], lights: [255, 120, 60], unlock: "premium".into() },
         ];
         let sample = SceneShipFit { ship: String::new(), name: "Dart".into(), structure: vec![fit.structure[0].clone()], ..fit.clone() };
-        let yard = SceneShipyard { cell: 8, scale: 1.25, pieces: vec![cockpit, mount], modules: vec![tank, gun], fits: vec![fit], tiers: vec![[12, 12], [16, 14]], outline: Some([5, 6, 7]), themes, samples: vec![sample], retired: [("hull_bay".to_owned(), "mount".to_owned()), ("old_gun".to_owned(), String::new())].into() };
+        let yard = SceneShipyard { cell: 8, scale: 1.25, pieces: vec![cockpit, mount], modules: vec![tank, gun], fits: vec![fit], tiers: vec![[12, 12], [16, 14]], outline: Some([5, 6, 7]), themes, samples: vec![sample], retired: [("hull_bay".to_owned(), "mount".to_owned()), ("old_gun".to_owned(), String::new())].into(), frames_counted: Some(2) };
         scene.shipyard = Some(yard.clone());
         let line = ShipyardCodegen::scene_lines(&scene);
         let func: ItemFn = syn::parse_str(&format!("fn setup(canvas: &mut Canvas) {{\n{line}}}")).unwrap_or_else(|error| panic!("{error}: {line}"));

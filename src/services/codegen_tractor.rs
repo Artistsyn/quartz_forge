@@ -21,7 +21,10 @@ impl TractorCodegen {
     pub fn object_lines(blueprint: &QuartzObjectBlueprint) -> String {
         let Some(tractor) = &blueprint.tractor else { return String::new() };
         let tags = Self::list(&tractor.tags, |tag| format!("{tag:?}.to_owned()"));
-        let keys = if tractor.keys.is_empty() { String::new() } else { format!(".with_keys(vec![{}])", Self::list(&tractor.keys, |key| format!("quartz::touch_pad::TouchPad::key({key:?})"))) };
+        let mut keys = if tractor.keys.is_empty() { String::new() } else { format!(".with_keys(vec![{}])", Self::list(&tractor.keys, |key| format!("quartz::touch_pad::TouchPad::key({key:?})"))) };
+        if tractor.aimed {
+            keys.push_str(".aimed()");
+        }
         let look = tractor.look.as_ref().map_or_else(|| Self::ENERGY_LINE.to_owned(), |choice| format!("quartz::tether::TetherLook::Project({})", choice.effect_expr(f32_lit)));
         let [red, green, blue] = tractor.color;
         format!(
@@ -45,6 +48,7 @@ impl TractorCodegen {
                 "with_width" => tractor.width = first.and_then(MotionCodegen::number).unwrap_or(tractor.width),
                 "with_tags" => tractor.tags = first.map(Self::strings).unwrap_or_default(),
                 "with_keys" => tractor.keys = first.map(Self::strings).unwrap_or_default(),
+                "aimed" => tractor.aimed = true,
                 "with_look" => Self::read_look(&method.args.iter().collect::<Vec<_>>(), &mut tractor),
                 _ => {}
             }
@@ -99,7 +103,7 @@ mod tests {
     #[test]
     fn a_tractor_beam_is_written_and_read_back_unchanged() {
         let mut ship = QuartzObjectBlueprint::new("ship".into(), "ship".into());
-        let mut beam = ObjectTractor { range: 380.5, tags: vec!["salvage".into(), "ore".into()], keys: vec!["e".into(), "shift".into()], color: [90, 255, 200], ..ObjectTractor::default() };
+        let mut beam = ObjectTractor { range: 380.5, tags: vec!["salvage".into(), "ore".into()], keys: vec!["e".into(), "shift".into()], aimed: true, color: [90, 255, 200], ..ObjectTractor::default() };
         ship.tractor = Some(beam.clone());
         assert_eq!(read_back(&ship), Some(beam.clone()), "the energy line reads back as no shader");
         let mut look = ProjectShaderAsset::layered("tractor_beam").choice();
