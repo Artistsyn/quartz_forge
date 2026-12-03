@@ -22,7 +22,7 @@ impl ScreensCodegen {
     const STATION: &'static str = "set_station_screen";
     const BASE: &'static str = "set_base_screen";
     const SETTINGS: &'static str = "set_settings_spec";
-    const KINDS: [(&'static str, &'static str); 5] = [("station", "Station"), ("shipyard", "Shipyard"), ("base", "Base"), ("menu", "Menu"), ("settings", "Settings")];
+    const KINDS: [(&'static str, &'static str); 7] = [("station", "Station"), ("shipyard", "Shipyard"), ("base", "Base"), ("menu", "Menu"), ("settings", "Settings"), ("star_map", "StarMap"), ("pause", "Pause")];
     /// Each setting's name and its `quartz::settings::Setting` variant.
     const SETTING: [(&'static str, &'static str); 13] = [
         ("master", "Master"),
@@ -428,6 +428,8 @@ mod tests {
                 ("station".to_owned(), SceneHoldRule { held: vec!["hazards".into(), "hostile_ships".into()], reach: 4200.0, frame: "player_anchor".into() }),
                 ("base".to_owned(), SceneHoldRule { held: vec!["raid_starts".into()], reach: 12_000.0, frame: "world".into() }),
                 ("settings".to_owned(), SceneHoldRule { held: vec!["hostile_creatures".into()], reach: 7000.0, frame: "player_anchor".into() }),
+                ("star_map".to_owned(), SceneHoldRule { held: vec!["hostile_ships".into(), "raid_starts".into()], reach: 9000.0, frame: "player_anchor".into() }),
+                ("pause".to_owned(), SceneHoldRule { held: vec!["hazards".into()], reach: 5000.0, frame: "world".into() }),
             ]
             .into_iter()
             .collect(),

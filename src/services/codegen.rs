@@ -804,6 +804,7 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
     out.push_str(&crate::services::codegen_shipyard::ShipyardCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_hostile_mark::HostileMarkCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_hyperspace::HyperspaceCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_premium::PremiumCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_screens::ScreensCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_ship_look::ShipLookCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_asteroids::AsteroidCodegen::scene_lines(scene));

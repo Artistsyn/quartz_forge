@@ -151,7 +151,9 @@ impl TouchCodegen {
     pub fn pause_lines(scene: &crate::core::project::SceneDocument) -> String {
         scene.pause.map_or_else(String::new, |pause| {
             let button = pause.button.map_or_else(String::new, |[across, down]| format!(".with_button(({across:?}, {down:?}))"));
-            format!("    canvas.set_pause_menu(Some(quartz::pause::PauseSpec::new({}){button}));\n", pause.respawn)
+            let is_own = (pause.autosave_seconds - PauseMenuSpec::AUTOSAVE_SECONDS).abs() > f32::EPSILON;
+            let autosave = if is_own { format!(".with_autosave({:?})", pause.autosave_seconds) } else { String::new() };
+            format!("    canvas.set_pause_menu(Some(quartz::pause::PauseSpec::new({}){button}{autosave}));\n", pause.respawn)
         })
     }
 
@@ -170,7 +172,8 @@ impl TouchCodegen {
                 Some(Expr::Tuple(pair)) => <[f32; 2]>::try_from(pair.elems.iter().filter_map(MotionCodegen::number).collect::<Vec<_>>()).ok(),
                 _ => None,
             });
-            Some(PauseMenuSpec { respawn, button })
+            let autosave = methods.iter().filter(|method| method.method == "with_autosave").find_map(|method| method.args.first().and_then(MotionCodegen::number));
+            Some(PauseMenuSpec { respawn, button, autosave_seconds: autosave.unwrap_or(PauseMenuSpec::AUTOSAVE_SECONDS) })
         })
     }
 
@@ -365,8 +368,8 @@ mod tests {
         let mut manifest = ProjectManifest::new("pause".into());
         let mut scene = manifest.make_scene("main".into(), SceneKind::Game);
         assert!(TouchCodegen::pause_lines(&scene).is_empty(), "no menu, no line");
-        for (respawn, button) in [(false, None), (true, Some([2860.0, 240.5]))] {
-            scene.pause = Some(PauseMenuSpec { respawn, button });
+        for (respawn, button, autosave_seconds) in [(false, None, PauseMenuSpec::AUTOSAVE_SECONDS), (true, Some([2860.0, 240.5]), 30.0)] {
+            scene.pause = Some(PauseMenuSpec { respawn, button, autosave_seconds });
             let line = TouchCodegen::pause_lines(&scene);
             let func: ItemFn = syn::parse_str(&format!("fn build() {{ {line} }}")).unwrap_or_else(|error| panic!("{error}: {line}"));
             assert_eq!(TouchCodegen::read_pause(&func), scene.pause, "{line}");

@@ -964,6 +964,12 @@ fn import_custom_blocks_from_ast(
                 scene.hyperspace_look = Some(look);
                 updated += 1;
             }
+            if let Some(premium) = crate::services::codegen_premium::PremiumCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.premium = Some(premium);
+                updated += 1;
+            }
             if let Some(sounds) = crate::services::codegen_sound::SoundCodegen::read(func) {
                 state.manifest.sounds = sounds;
                 updated += 1;

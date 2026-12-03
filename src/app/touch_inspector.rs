@@ -10,11 +10,12 @@ use crate::core::touch_controls::{MenuTileSpec, PauseMenuSpec, TouchAimSpec, Tou
 pub(super) struct TouchFields;
 
 impl TouchFields {
-    /// The pause menu section: on or off, and whether it offers to respawn the ship.
+    /// The pause screen section: on or off, whether it offers to respawn the ship, its button and
+    /// how often the game autosaves.
     pub(super) fn pause(ui: &mut egui::Ui, pause: &mut Option<PauseMenuSpec>) -> bool {
-        Fields::grid(ui, "scene_pause", |fields| {
+        let changed = Fields::grid(ui, "scene_pause", |fields| {
             let mut on = pause.is_some();
-            fields.check("Pause menu", "Esc or P, and a pause button on a touch screen, stop the game and show a menu", &mut on);
+            fields.check("Pause screen", "Esc or P, and a pause button on a touch screen, stop the game and show the pause screen", &mut on);
             if on != pause.is_some() {
                 *pause = on.then(PauseMenuSpec::default);
             }
@@ -28,8 +29,13 @@ impl TouchFields {
                 if let Some(centre) = &mut menu.button {
                     fields.pair_of("Button middle", "Virtual units", centre, 1.0);
                 }
+                fields.number("Autosave every", "Seconds between the save's looks; it writes only when something changed, and at least once a minute", &mut menu.autosave_seconds, 1.0);
             }
-        })
+        });
+        for problem in pause.as_ref().map(PauseMenuSpec::problems).unwrap_or_default() {
+            ui.colored_label(egui::Color32::from_rgb(230, 170, 90), problem);
+        }
+        changed
     }
 
     /// Each keyed ability in the scene that no control holds and no Menu tile taps: a phone player
