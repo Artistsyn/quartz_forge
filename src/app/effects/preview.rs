@@ -84,7 +84,7 @@ impl SourceCache {
         if let Some(kept) = self.sources.get(name).filter(|kept| kept.wgsl == wgsl) {
             return kept.clone();
         }
-        let fresh = Arc::new(ProjectSource { name: name.to_owned(), wgsl });
+        let fresh = Arc::new(ProjectSource { name: name.to_owned(), wgsl, refresh: wgpu_canvas::EffectRefresh::EVERY_FRAME });
         self.sources.insert(name.to_owned(), fresh.clone());
         fresh
     }
