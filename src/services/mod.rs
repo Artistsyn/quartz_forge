@@ -26,6 +26,7 @@ pub mod codegen_lamp;
 pub mod codegen_gas_giant;
 pub mod codegen_gait;
 pub mod codegen_arm;
+pub mod codegen_motion_set;
 pub mod codegen_glow;
 pub mod codegen_weather_spell;
 pub mod codegen_power;

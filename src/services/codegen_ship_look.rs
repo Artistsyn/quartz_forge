@@ -62,6 +62,8 @@ impl ShipLookCodegen {
             light: number("light", defaults.light),
             spread: number("spread", defaults.spread),
             dust: number("dust", defaults.dust),
+            foot_cool: Self::color(written, "foot_cool").unwrap_or(defaults.foot_cool),
+            foot_hot: Self::color(written, "foot_hot").unwrap_or(defaults.foot_hot),
         })
     }
 
@@ -83,8 +85,8 @@ impl ShipLookCodegen {
 
     fn flames_line(flames: &SceneEngineFlames) -> String {
         format!(
-            "    canvas.set_engine_flames(Some(quartz::engine_flame::EngineFlame {{ cool: {:?}, hot: {:?}, length: {:?}, puff: {:?}, rise: {:?}, fall: {:?}, flicker: {:?}, sparks: {:?}, pixel: {:?}, light: {:?}, spread: {:?}, dust: {:?} }}));\n",
-            flames.cool, flames.hot, flames.length, flames.puff, flames.rise, flames.fall, flames.flicker, flames.sparks, flames.pixel, flames.light, flames.spread, flames.dust
+            "    canvas.set_engine_flames(Some(quartz::engine_flame::EngineFlame {{ cool: {:?}, hot: {:?}, length: {:?}, puff: {:?}, rise: {:?}, fall: {:?}, flicker: {:?}, sparks: {:?}, pixel: {:?}, light: {:?}, spread: {:?}, dust: {:?}, foot_cool: {:?}, foot_hot: {:?} }}));\n",
+            flames.cool, flames.hot, flames.length, flames.puff, flames.rise, flames.fall, flames.flicker, flames.sparks, flames.pixel, flames.light, flames.spread, flames.dust, flames.foot_cool, flames.foot_hot
         )
     }
 
@@ -129,7 +131,7 @@ mod tests {
         let mut scene = manifest.make_scene("main".into(), SceneKind::Game);
         assert!(ShipLookCodegen::scene_lines(&scene).is_empty(), "neither set, no lines");
         let controls = SceneShipControls { scheme: ControlSchemeKind::Stick, can_switch: false, turn_rate: 95.5, turn_fine: 0.3, turn_ease: 0.5, ground_below: 0.15, nose_above: 0.6, view_blend: 0.8 };
-        let flames = SceneEngineFlames { cool: [1, 2, 3], hot: [4, 5, 6], length: 2.5, puff: 7.0, rise: 0.05, fall: 0.3, flicker: 0.2, sparks: 0.1, pixel: 2.0, light: 0.0, spread: 0.6, dust: 0.0 };
+        let flames = SceneEngineFlames { cool: [1, 2, 3], hot: [4, 5, 6], length: 2.5, puff: 7.0, rise: 0.05, fall: 0.3, flicker: 0.2, sparks: 0.1, pixel: 2.0, light: 0.0, spread: 0.6, dust: 0.0, foot_cool: [7, 8, 9], foot_hot: [10, 11, 12] };
         for (controls, flames) in [(SceneShipControls::default(), SceneEngineFlames::default()), (controls, flames)] {
             (scene.ship_controls, scene.engine_flames) = (Some(controls), Some(flames.clone()));
             let lines = ShipLookCodegen::scene_lines(&scene);

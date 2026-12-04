@@ -1,5 +1,5 @@
 //! A gas giant in the inspector: its body, how it and found ones look, its layers from the top
-//! down, its great storm, and the numbers for its weather, lightning, pressure, rare gas, refuge and warnings. Also what an
+//! down, its great storm, and the numbers for its weather, lightning, pressure, hull stress, rare gas, refuge and warnings. Also what an
 //! object brings to gas giants without modules.
 
 use eframe::egui;
@@ -29,6 +29,7 @@ impl GasGiantFields {
             changed |= Self::layers(ui, &mut giant.layers);
             changed |= Self::storm(ui, &mut giant.storm);
             changed |= Self::dangers(ui, giant);
+            changed |= Self::stress(ui, giant);
             changed |= Self::safety(ui, giant);
             for problem in giant.problems() {
                 ui.colored_label(egui::Color32::from_rgb(240, 150, 90), problem);
@@ -145,7 +146,24 @@ impl GasGiantFields {
             fields.ranged("For each hull", "How much deeper for each point of a ship's greatest hull", &mut pressure.per_hull, 0.0..=1.0);
             fields.ranged("Frames add at most", "Shares of the radius, all a ship's pressure frames together", &mut pressure.frames_most, 0.0..=1.0);
             fields.ranged("No hull past", "The deepest any hull can go, frames and all", &mut pressure.most, 0.01..=1.0);
-            fields.ranged("Crush damage", "Hull a second for each tenth of the radius too deep", &mut pressure.damage, 0.1..=100_000.0);
+        })
+    }
+
+    /// The hull stress meter: how fast it fills by depth, drains, and hurts once full.
+    fn stress(ui: &mut egui::Ui, giant: &mut ObjectGasGiant) -> bool {
+        ui.separator();
+        Fields::grid(ui, "gas_stress", |fields| {
+            let stress = &mut giant.stress;
+            fields.ranged("Stress from", "How deep hull stress starts to fill, a share of the radius; none in the cloud tops above", &mut stress.from, 0.0..=0.99);
+            fields.ranged("Stress fill", "How much of the meter a second at the hull's rated depth", &mut stress.fill, 0.001..=10.0);
+            fields.ranged("Stress steepness", "How steeply the fill grows going down: 1 evenly, 2 as its square", &mut stress.steep, 0.1..=6.0);
+            fields.ranged("Past rated", "How many times as fast again for each tenth of the radius past the rated depth", &mut stress.past, 0.0..=100.0);
+            fields.ranged("Stress pause", "Seconds out of the filling clouds before it drains", &mut stress.pause, 0.0..=60.0);
+            fields.ranged("Stress drain", "How much of the meter a second it drains", &mut stress.drain, 0.001..=10.0);
+            fields.ranged("Full damage", "Hull a second as the meter fills up", &mut stress.damage, 0.0..=100_000.0);
+            fields.ranged("Damage growth", "More hull a second for each second it stays full", &mut stress.growth, 0.0..=100_000.0);
+            fields.ranged("Creaks at", "Where on the meter the hull creaks", &mut stress.creak, 0.01..=1.0);
+            fields.ranged("Groans at", "Where on the meter it groans and frost cracks spread", &mut stress.groan, 0.01..=1.0);
         })
     }
 
@@ -176,5 +194,38 @@ impl GasGiantFields {
             fields.ranged("Intake", "1 collects raw gas twice as fast; any also collects rare gas", &mut gear.intake, 0.0..=100.0);
             fields.ranged("Frame", "How much deeper its hull can go, a share of the radius", &mut gear.frame, 0.0..=1.0);
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::GasGiantFields;
+    use crate::core::gas_giant::{ObjectGasGiant, ObjectHullStress};
+    use crate::core::quartz_domain::QuartzObjectBlueprint;
+    use eframe::egui;
+
+    #[test]
+    fn a_giant_with_its_hull_stress_draws_headless_and_drawing_changes_nothing() {
+        let mut giant = QuartzObjectBlueprint::new("giant".into(), "giant".into());
+        let stress = ObjectHullStress { fill: 0.03, groan: 0.85, ..ObjectHullStress::default() };
+        giant.gas_giant = Some(ObjectGasGiant { stress: stress.clone(), ..ObjectGasGiant::default() });
+        let context = egui::Context::default();
+        let mut words = Vec::new();
+        for _ in 0..2 {
+            let mut frame = context.run_ui(egui::RawInput::default(), |root| {
+                egui::CentralPanel::default().show(root, |ui| {
+                    assert!(!GasGiantFields::body(ui, &mut giant), "drawing alone changes nothing");
+                });
+            });
+            frame.textures_delta.clear();
+            words = frame.shapes.iter().filter_map(|clipped| match &clipped.shape {
+                egui::epaint::Shape::Text(text) => Some(text.galley.text().to_owned()),
+                _ => None,
+            }).collect();
+        }
+        assert_eq!(giant.gas_giant.map(|giant| giant.stress), Some(stress));
+        for label in ["Stress fill", "Stress pause", "Damage growth", "Groans at"] {
+            assert!(words.iter().any(|word| word == label), "{label} shown: {words:?}");
+        }
     }
 }

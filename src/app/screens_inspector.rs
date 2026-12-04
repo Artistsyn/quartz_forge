@@ -1,5 +1,5 @@
 //! A game's screens in the inspector: what each kind of screen holds of the world while open, the
-//! glass look, and the station screen docking opens (its hangar picture, ship pad, fuel hose,
+//! glass look, and the station screen docking opens (its hangar picture, ship pad, fuel hose, dock lifts,
 //! whether docking sells and mends by itself, the own-facility discount, the refuel rate and the
 //! goods marked junk or kept by hand), the base screen, and which settings the Settings screen
 //! offers.
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use eframe::egui;
 
 use super::fields::Fields;
-use crate::core::screens::{SceneGlass, SceneHoldRule, SceneHose, SceneOutpostScreen, SceneScreens, SceneSettings, SceneStationIcons, SceneStationScreen};
+use crate::core::screens::{SceneDockLifts, SceneGlass, SceneHoldRule, SceneHose, SceneOutpostScreen, SceneScreens, SceneSettings, SceneStationIcons, SceneStationScreen};
 
 pub(super) struct ScreensFields;
 
@@ -114,6 +114,7 @@ impl ScreensFields {
             Self::junk_marks(fields, &mut screen.junk_override);
             Self::icons(fields, &mut screen.icons);
             Self::hose(fields, &mut screen.hose);
+            Self::lifts(fields, &mut screen.lifts);
         });
         if on != station.is_some() {
             *station = on.then(SceneStationScreen::default);
@@ -220,8 +221,15 @@ impl ScreensFields {
         let [reel_x, reel_y, radius] = &mut run.reel;
         fields.pair("Reel centre", "Picture pixels", (reel_x, reel_y), 1.0);
         fields.number("Reel radius", "Picture pixels", radius, 0.5);
-        let mut line = run.floor.iter().map(|[across, down]| format!("{across} {down}")).collect::<Vec<_>>().join(", ");
-        fields.text("Deck points", "Where it lies on the deck on its way to the ship, as x y pairs separated by commas", &mut line);
+        Self::points(fields, ("Deck points", "Where it lies on the deck on its way to the ship, as x y pairs separated by commas"), &mut run.floor);
+        fields.ranged("Port row", "The fuel port's height on the ship, a share from its top", &mut run.port_row, 0.0..=1.0);
+        fields.pair_of("Thickness", "At the reel and at the ship, picture pixels", &mut run.thickness, 0.1);
+    }
+
+    /// Points edited as x y pairs separated by commas.
+    fn points(fields: &mut Fields<'_>, (label, hint): (&str, &str), points: &mut Vec<[f32; 2]>) {
+        let mut line = points.iter().map(|[across, down]| format!("{across} {down}")).collect::<Vec<_>>().join(", ");
+        fields.text(label, hint, &mut line);
         let parsed: Vec<[f32; 2]> = line
             .split(',')
             .filter_map(|pair| {
@@ -229,10 +237,27 @@ impl ScreensFields {
                 Some([numbers.next()?, numbers.next()?])
             })
             .collect();
-        if parsed != run.floor {
-            run.floor = parsed;
+        if parsed != *points {
+            *points = parsed;
         }
-        fields.ranged("Port row", "The fuel port's height on the ship, a share from its top", &mut run.port_row, 0.0..=1.0);
-        fields.pair_of("Thickness", "At the reel and at the ship, picture pixels", &mut run.thickness, 0.1);
+    }
+
+    fn lifts(fields: &mut Fields<'_>, lifts: &mut Option<SceneDockLifts>) {
+        let mut on = lifts.is_some();
+        fields.check("Dock lifts", "Lifts on the deck that rise after docking until each pad meets the ship's underside (any design); one with nothing in reach goes down", &mut on);
+        if on != lifts.is_some() {
+            *lifts = on.then(SceneDockLifts::default);
+        }
+        let Some(spec) = lifts.as_mut() else { return };
+        fields.text("Lift plate", "A project path: the floor plate; its middle row is where the column stands", &mut spec.base);
+        fields.text("Lift outer stage", "A strip of the outer column, stretched to its length", &mut spec.sleeve);
+        fields.text("Lift outer lip", "The outer stage's top (lip, lamp), drawn while it is long enough", &mut spec.head);
+        fields.text("Lift inner stage", "A strip of the inner column, shown above the outer stage", &mut spec.piston);
+        fields.text("Lift pad", "The pad the ship rests on", &mut spec.pad);
+        Self::points(fields, ("Lift places", "Each lift's column middle and the row it stands in its plate, as x y pairs separated by commas"), &mut spec.places);
+        fields.number("Pad seat", "Rows of the pad picture above where the ship rests", &mut spec.seat, 0.5);
+        fields.number("Rest length", "The column's length before docking, and the outer stage's full length", &mut spec.rest, 0.5);
+        fields.pair_of("Reach", "How long the column may grow, and how far a lift may slide sideways to find the ship, picture pixels", &mut spec.reach, 1.0);
+        fields.number("Speed", "Picture pixels a second a lift slides or grows", &mut spec.speed, 1.0);
     }
 }

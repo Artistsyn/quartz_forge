@@ -736,6 +736,7 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
         out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_motion_set::MotionSetCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_base::OutpostCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_chart::ChartCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_scanner::ScannerCodegen::object_lines(obj));
@@ -1053,6 +1054,7 @@ pub fn object_registration_body(object: &crate::core::quartz_domain::QuartzObjec
     out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_motion_set::MotionSetCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_base::OutpostCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_chart::ChartCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_scanner::ScannerCodegen::object_lines(object));
@@ -1175,6 +1177,7 @@ pub fn object_build_body(object: &crate::core::quartz_domain::QuartzObjectBluepr
     out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_motion_set::MotionSetCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_base::OutpostCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_chart::ChartCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_scanner::ScannerCodegen::object_lines(object));
@@ -1311,6 +1314,7 @@ pub fn spawn_template_body(object: &crate::core::quartz_domain::QuartzObjectBlue
     out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_motion_set::MotionSetCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_base::OutpostCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_chart::ChartCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_scanner::ScannerCodegen::object_lines(object));

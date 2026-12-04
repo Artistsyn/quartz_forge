@@ -1,9 +1,10 @@
-//! Generated code for dwellers (`<id>.wakes = Some(Box::new(quartz::dweller::Wakes { .. }))`)
-//! and the reader that imports them back, so they survive the round trip.
+//! Generated code for dwellers (`<id>.wakes = Some(Box::new(quartz::dweller::Wakes { .. }))`,
+//! `<id>.burrow_signs = Some(Box::new(quartz::dweller::BurrowSigns { .. }))`) and the readers that
+//! import them back, so they survive the round trip.
 
 use syn::{Expr, Member};
 
-use crate::core::dweller::ObjectWakes;
+use crate::core::dweller::{ObjectBurrowSigns, ObjectWakes};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 use crate::services::codegen_motion::MotionCodegen;
 
@@ -11,8 +12,20 @@ use crate::services::codegen_motion::MotionCodegen;
 pub struct DwellerCodegen;
 
 impl DwellerCodegen {
-    /// `<id>.wakes = ...;` when digging wakes copies of the object.
+    /// `<id>.wakes = ...;` when digging wakes copies of the object, and `<id>.burrow_signs = ...;`
+    /// when they show where they go under the ground.
     pub fn object_lines(blueprint: &QuartzObjectBlueprint) -> String {
+        let mut lines = Self::wakes_line(blueprint);
+        if let Some(signs) = &blueprint.burrow_signs {
+            lines.push_str(&format!(
+                "    {}.burrow_signs = Some(Box::new(quartz::dweller::BurrowSigns {{ shown_depth: {:?}, mound: {:?}, trail_for: {:?}, trail_width: {:?}, darkness: {:?}, tell: {:?}, shake: {:?} }}));\n",
+                blueprint.id, signs.shown_depth, signs.mound, signs.trail_for, signs.trail_width, signs.darkness, signs.tell, signs.shake
+            ));
+        }
+        lines
+    }
+
+    fn wakes_line(blueprint: &QuartzObjectBlueprint) -> String {
         let Some(wakes) = &blueprint.wakes else { return String::new() };
         format!(
             "    {}.wakes = Some(Box::new(quartz::dweller::Wakes {{ every_noise: {:?}, most: {}, depth: {:?}, quiet_delay: {:?}, decay_share: {:?}, spec: quartz::dweller::DwellerSpec {{ hearing: {:?}, speed: {:?}, notice: {:?}, bite: {:?}, bite_every: {:?}, bite_reach: {:?}, give_up: {:?}, tunnel: {:?}, leap: {:?}, fall: {:?} }} }}));\n",
@@ -28,6 +41,30 @@ impl DwellerCodegen {
         let mut wakes = ObjectWakes::default();
         Self::read_fields(&mut wakes, written);
         Some(wakes)
+    }
+
+    /// The burrow signs a generated `burrow_signs = Some(Box::new(BurrowSigns { .. }))` right-hand
+    /// side describes.
+    pub fn read_burrow_signs(expr: &Expr) -> Option<ObjectBurrowSigns> {
+        let Expr::Call(some) = expr else { return None };
+        let Expr::Call(boxed) = some.args.first()? else { return None };
+        let Expr::Struct(written) = boxed.args.first()? else { return None };
+        let mut signs = ObjectBurrowSigns::default();
+        for field in &written.fields {
+            let Member::Named(name) = &field.member else { continue };
+            let Some(value) = MotionCodegen::number(&field.expr) else { continue };
+            match name.to_string().as_str() {
+                "shown_depth" => signs.shown_depth = value,
+                "mound" => signs.mound = value,
+                "trail_for" => signs.trail_for = value,
+                "trail_width" => signs.trail_width = value,
+                "darkness" => signs.darkness = value,
+                "tell" => signs.tell = value,
+                "shake" => signs.shake = value,
+                _ => {}
+            }
+        }
+        Some(signs)
     }
 
     /// Read every field of `written`, going into the nested dweller spec.
@@ -84,5 +121,19 @@ mod tests {
         let statement: syn::Stmt = syn::parse_str(line.trim()).unwrap_or_else(|error| panic!("{error}: {line}"));
         let syn::Stmt::Expr(Expr::Assign(assignment), _) = statement else { panic!("{line}") };
         assert_eq!(DwellerCodegen::read_wakes(&assignment.right), Some(wakes));
+    }
+
+    #[test]
+    fn burrow_signs_are_written_and_read_back_unchanged() {
+        let mut burrower = QuartzObjectBlueprint::new("burrower".into(), "burrower".into());
+        burrower.wakes = Some(ObjectWakes::default());
+        assert_eq!(DwellerCodegen::object_lines(&burrower).lines().count(), 1, "no signs, no line");
+        let signs = ObjectBurrowSigns { shown_depth: 150.0, mound: 64.0, trail_for: 3.25, trail_width: 18.0, darkness: 0.4, tell: 0.55, shake: 2.0 };
+        burrower.burrow_signs = Some(signs.clone());
+        let lines = DwellerCodegen::object_lines(&burrower);
+        let line = lines.lines().find(|line| line.contains(".burrow_signs =")).unwrap_or_else(|| panic!("{lines}"));
+        let statement: syn::Stmt = syn::parse_str(line.trim()).unwrap_or_else(|error| panic!("{error}: {line}"));
+        let syn::Stmt::Expr(Expr::Assign(assignment), _) = statement else { panic!("{line}") };
+        assert_eq!(DwellerCodegen::read_burrow_signs(&assignment.right), Some(signs));
     }
 }

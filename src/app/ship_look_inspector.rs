@@ -47,7 +47,13 @@ impl ShipLookFields {
         }
         let Some(look) = flames else { return changed };
         changed |= Fields::grid(ui, "scene_engine_flames_look", |fields| {
-            for (label, hint, color) in [("Low colour", "A low flame's colour", &mut look.cool), ("Full colour", "A full flame's colour", &mut look.hot)] {
+            let colours = [
+                ("Low colour", "A low flame's colour", &mut look.cool),
+                ("Full colour", "A full flame's colour", &mut look.hot),
+                ("Foot jet colour", "A walker's foot flares' colour while it jets (their own ramp, a small thruster's)", &mut look.foot_cool),
+                ("Foot boost colour", "A walker's foot flares' colour at a boost's peak", &mut look.foot_hot),
+            ];
+            for (label, hint, color) in colours {
                 fields.custom(label, hint, |ui| ui.color_edit_button_srgb(color).changed());
             }
             fields.number("Length", "A main flame's length at full thrust, in nozzle widths; a built engine's counts halfway between its nozzle's width and the engine's", &mut look.length, 0.05);

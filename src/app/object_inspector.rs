@@ -114,6 +114,7 @@ impl QuartzForgeApp {
         changed |= Fields::section(ui, "Planet life", has_life, |ui| super::planet_life_inspector::PlanetLifeFields::body(ui, blueprint));
         changed |= Fields::section(ui, "Species and wildlife", blueprint.breed.is_some() || blueprint.roamer.is_some() || blueprint.gait.is_some(), |ui| super::species_inspector::SpeciesFields::body(ui, blueprint));
         changed |= Fields::section(ui, "Jointed arm", blueprint.arm.is_some(), |ui| super::arm_inspector::ArmFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Animation states", blueprint.motion_set.is_some(), |ui| super::motion_set_inspector::MotionSetFields::body(ui, blueprint));
         changed |= Fields::section(ui, "Map", blueprint.chart.is_some(), |ui| super::chart_inspector::ChartFields::chart(ui, blueprint));
         changed |= Fields::section(ui, "Radar", blueprint.radar.is_some(), |ui| super::chart_inspector::ChartFields::radar(ui, blueprint, shaders));
         changed |= Fields::section(ui, "World scanner", blueprint.scanner.is_some(), |ui| super::scanner_inspector::ScannerFields::body(ui, blueprint, shaders));

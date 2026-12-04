@@ -5,7 +5,7 @@ use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
 use super::tractor_inspector::TractorFields;
-use crate::core::ground::{DrillAimKind, DrillTriggerKind, GroundLiquidLookData, GroundLookData, GroundOreLookData, GroundStyleKind, LiquidStyleKind, MagmaPocketsData, ObjectCarrier, ObjectMooring, ObjectDrill, ObjectSandBody, ObjectSurface, ObjectWalker, OreStyleKind, SurfaceDarknessData, SurfaceLooksData, SurfaceSunData};
+use crate::core::ground::{DrillAimKind, DrillTriggerKind, GroundLiquidLookData, GroundLookData, GroundOreLookData, GroundStyleKind, LiquidStyleKind, MagmaPocketsData, ObjectCarrier, ObjectMooring, ObjectDrill, ObjectSandBody, ObjectSurface, ObjectWalker, ObjectWalkerMoves, OreStyleKind, SurfaceDarknessData, SurfaceLooksData, SurfaceSunData};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 
 /// Draws the planet-ground fields.
@@ -317,6 +317,23 @@ impl GroundFields {
             fields.ranged("Jet refill", "Seconds of fuel regained per second on the ground", &mut walker.jet_refill, 0.0..=30.0);
             fields.ranged("Ceiling", "The most it rises over its planet's ground; jets cut out there so it never drifts into space; 0 for none", &mut walker.ceiling, 0.0..=10000.0);
             TractorFields::names(fields, "Jet keys", "Key names that fire the jets, separated by commas; empty is W, up and space", &mut walker.jet_keys);
+            let mut has_moves = walker.moves.is_some();
+            fields.check("Dash and boost", "A quick dash to either side and a jet boost, on the keys and touch buttons a ship strafes and boosts on (their glyphs change while it is driven)", &mut has_moves);
+            if has_moves != walker.moves.is_some() {
+                walker.moves = has_moves.then(ObjectWalkerMoves::default);
+            }
+            let Some(moves) = &mut walker.moves else { return };
+            fields.ranged("Dash speed", "Sideways speed held through a dash, world units per second", &mut moves.dash_speed, 0.0..=3000.0);
+            fields.ranged("Dash distance", "World units a dash covers", &mut moves.dash_distance, 0.0..=1000.0);
+            fields.ranged("Dash cooldown", "Seconds from one dash's start until the next may start", &mut moves.dash_cooldown, 0.0..=10.0);
+            fields.ranged("Boost push", "Upward speed a boost gives at once, world units per second", &mut moves.boost_push, 0.0..=3000.0);
+            fields.ranged("Boost fuel", "Seconds of jet fuel a boost burns; with less in the tank it does nothing", &mut moves.boost_fuel, 0.0..=30.0);
+            fields.ranged("Boost height", "World units a boost hops up on any world, its push found from the gravity where it takes off; 0 uses Boost push", &mut moves.boost_height, 0.0..=2000.0);
+            fields.ranged("Boost time", "Seconds a hop takes to come down on level ground, at most: under weak gravity it is pulled down harder until it lands; 0 leaves it to gravity", &mut moves.boost_time, 0.0..=10.0);
+            fields.ranged("Run speed", "Sideways speed while a dash key is held past its dash, world units per second; 0 runs not", &mut moves.run_speed, 0.0..=3000.0);
+            TractorFields::names(fields, "Dash left keys", "Key names, separated by commas; empty is Q", &mut moves.dash_left);
+            TractorFields::names(fields, "Dash right keys", "Key names, separated by commas; empty is E", &mut moves.dash_right);
+            TractorFields::names(fields, "Boost keys", "Key names, separated by commas; empty is Shift", &mut moves.boost);
         })
     }
 

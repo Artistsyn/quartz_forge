@@ -35,6 +35,7 @@ mod dweller_inspector;
 mod planet_life_inspector;
 mod species_inspector;
 mod arm_inspector;
+mod motion_set_inspector;
 mod chart_inspector;
 mod scanner_inspector;
 mod hyperdrive_inspector;

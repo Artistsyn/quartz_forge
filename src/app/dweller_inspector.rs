@@ -4,7 +4,7 @@
 use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
-use crate::core::dweller::ObjectWakes;
+use crate::core::dweller::{ObjectBurrowSigns, ObjectWakes};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 
 pub(super) struct DwellerFields;
@@ -34,6 +34,30 @@ impl DwellerFields {
             fields.ranged("Tunnel", "Radius of the tunnel it leaves (world units)", &mut wakes.tunnel, 0.0..=200.0);
             fields.ranged("Leap", "How high over where it breaks out of the rock it leaps (world units)", &mut wakes.leap, 0.0..=2000.0);
             fields.ranged("Fall", "How fast it falls back into the rock (world units a second squared)", &mut wakes.fall, 0.0..=10000.0);
+            Self::signs(fields, &mut blueprint.burrow_signs);
         })
+    }
+
+    /// The signs of where the woken go under the ground: mound, trace and tell.
+    fn signs(fields: &mut Fields, signs: &mut Option<ObjectBurrowSigns>) {
+        let mut has = signs.is_some();
+        fields.check("Burrow signs", "A mound over it, the fading trace of its way and a bulge before it breaks out, so players can track it", &mut has);
+        if has != signs.is_some() {
+            *signs = has.then(ObjectBurrowSigns::default);
+        }
+        let Some(signs) = signs else { return };
+        fields.ranged("Shown depth", "How deep under the surface its mound still shows (world units)", &mut signs.shown_depth, 0.0..=2000.0);
+        fields.ranged("Mound", "How wide the mound over it is (world units)", &mut signs.mound, 0.0..=500.0);
+        fields.ranged("Trace lasts", "Seconds the trace of its way lasts", &mut signs.trail_for, 0.0..=60.0);
+        fields.ranged("Trace width", "How wide the trace is (world units)", &mut signs.trail_width, 0.0..=200.0);
+        fields.ranged("Trace darkness", "How dark the trace is at its newest, 0 to 1", &mut signs.darkness, 0.0..=1.0);
+        fields.ranged("Tell", "Seconds the ground bulges and shakes before it breaks out (0 breaks out at once)", &mut signs.tell, 0.0..=5.0);
+        fields.ranged("Shake", "How far the ground shakes as it bulges (world units)", &mut signs.shake, 0.0..=50.0);
+        for problem in signs.problems() {
+            fields.custom("Problem", "", |ui| {
+                ui.colored_label(egui::Color32::from_rgb(230, 170, 90), problem);
+                false
+            });
+        }
     }
 }

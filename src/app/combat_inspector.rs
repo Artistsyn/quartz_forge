@@ -5,9 +5,10 @@ use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
 use crate::core::blast::{BlastAirKind, ObjectBlast, ObjectRuinBeat};
-use crate::core::combat::{GaugePlaceKind, GunMountKind, GunTriggerKind, ObjectGauge, ObjectGun, ObjectGunSwap, ObjectLootDrop, ObjectVitals, ObjectWreck, RuinKind};
+use crate::core::combat::{GaugePlaceKind, GunMountKind, GunTriggerKind, ObjectArmEntry, ObjectGauge, ObjectGun, ObjectGunSwap, ObjectLootDrop, ObjectVitals, ObjectWreck, RuinKind};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 use crate::core::ship_flight::ObjectDogfight;
+use crate::core::touch_controls::CONTROL_GLYPHS;
 
 /// Draws the combat fields.
 pub(super) struct CombatFields;
@@ -138,7 +139,7 @@ impl CombatFields {
     }
 
     pub(super) fn gun(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
-        let triggers = [(GunTriggerKind::Player, "Player (Space)"), (GunTriggerKind::Manual, "Actions / AI pilot")];
+        let triggers = [(GunTriggerKind::Player, "Player (left click / aim stick)"), (GunTriggerKind::Manual, "Actions / AI pilot")];
         let mounts = [(GunMountKind::Fixed, "Fixed (along the nose)"), (GunMountKind::Swivel, "Swivel (aims within an arc)"), (GunMountKind::Turret, "Turret (aims all round)")];
         Fields::grid(ui, "object_gun", |fields| {
             let mut has = blueprint.gun.is_some();
@@ -173,7 +174,7 @@ impl CombatFields {
     /// The arm menu: the gun shares the trigger with the object's beam, picked from a menu.
     fn swap(fields: &mut Fields<'_>, swap: &mut Option<ObjectGunSwap>) {
         let mut has = swap.is_some();
-        fields.check("Arm menu", "Shares the trigger with the object's beam: its keys open a quick-select menu of the two (it starts on the beam); off fires the gun whenever the trigger is held", &mut has);
+        fields.check("Arm menu", "Shares the trigger with the object's beam: its keys, held, open a radial of the arms (a tap swaps back to the last one); off fires the gun whenever the trigger is held", &mut has);
         if has != swap.is_some() {
             *swap = has.then(ObjectGunSwap::default);
         }
@@ -181,6 +182,41 @@ impl CombatFields {
         super::tractor_inspector::TractorFields::names(fields, "  Menu keys", "Key names that open the menu (an on-screen button holding one shows it beside it)", &mut swap.keys);
         fields.text("  Beam name", "What the menu calls the beam", &mut swap.beam_name);
         fields.text("  Gun name", "What the menu calls this gun", &mut swap.gun_name);
+        Self::arm_entries(fields, &mut swap.entries);
+    }
+
+    /// The radial's wedges: words, the arm each picks, an icon and a lock; none shows the beam
+    /// and the gun by their names.
+    fn arm_entries(fields: &mut Fields<'_>, entries: &mut Vec<ObjectArmEntry>) {
+        let arms = [("beam", "Beam"), ("gun", "Gun"), ("empty", "Empty slot")];
+        let mut gone = None;
+        for (index, entry) in entries.iter_mut().enumerate() {
+            fields.text(&format!("  Wedge {} words", index + 1), "Shown while the wedge is hovered; wedge 1 is straight up, the rest clockwise, eight to a ring", &mut entry.label);
+            let mut arm = arms.iter().position(|(name, _)| *name == entry.arm).unwrap_or(2);
+            let options: Vec<(usize, &str)> = arms.iter().enumerate().map(|(at, (_, text))| (at, *text)).collect();
+            fields.choice("    Arm", "What the wedge hands the trigger to; an empty slot is greyed", &mut arm, &options);
+            arms[arm].0.clone_into(&mut entry.arm);
+            let was = CONTROL_GLYPHS.iter().position(|name| *name == entry.icon).map_or(0, |at| at + 1);
+            let mut icon = was;
+            let icons: Vec<(usize, &str)> = std::iter::once((0, "(none)")).chain(CONTROL_GLYPHS.iter().enumerate().map(|(at, name)| (at + 1, *name))).collect();
+            fields.choice("    Icon", "The line icon drawn in the outer part of the wedge (blaster, mining_laser, mining_beam, ...); none draws only the words", &mut icon, &icons);
+            // Written back only when picked, so a name the list lacks is kept until changed.
+            if icon != was {
+                entry.icon = icon.checked_sub(1).and_then(|at| CONTROL_GLYPHS.get(at)).map_or_else(String::new, |name| (*name).to_owned());
+            }
+            fields.check("    Locked", "Greyed and never picked", &mut entry.locked);
+            let mut remove = false;
+            fields.check("    Remove", "Take this wedge out", &mut remove);
+            gone = gone.or(remove.then_some(index));
+        }
+        if let Some(index) = gone {
+            entries.remove(index);
+        }
+        let mut add = false;
+        fields.check("  Add wedge", "Add a wedge to the radial", &mut add);
+        if add {
+            entries.push(ObjectArmEntry::default());
+        }
     }
 
     /// The settings of an AI dogfighting pilot, inside the flight section.

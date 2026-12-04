@@ -6,7 +6,7 @@
 use syn::punctuated::Punctuated;
 use syn::{Expr, ExprMethodCall, ExprStruct, Member, Token};
 
-use crate::core::combat::{GaugePlaceKind, GunMountKind, GunMountSpec, GunTriggerKind, ObjectGauge, ObjectGun, ObjectGunSwap, ObjectVitals, RuinKind};
+use crate::core::combat::{GaugePlaceKind, GunMountKind, GunMountSpec, GunTriggerKind, ObjectArmEntry, ObjectGauge, ObjectGun, ObjectGunSwap, ObjectVitals, RuinKind};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 use crate::services::codegen_motion::MotionCodegen;
 use crate::services::codegen_particles::ParticleCodegen;
@@ -84,7 +84,8 @@ impl CombatCodegen {
         let mount = Self::mount_expr(gun.mount);
         let swap = gun.swap.as_ref().map_or_else(String::new, |swap| {
             let keys = swap.keys.iter().map(|key| format!("quartz::touch_pad::TouchPad::key({key:?})")).collect::<Vec<_>>().join(", ");
-            format!(".with_swap(vec![{keys}]).with_arm_names({:?}, {:?})", swap.beam_name, swap.gun_name)
+            let entries: String = swap.entries.iter().map(|entry| format!(".with_arm_entry({:?}, {:?}, {:?}, {})", entry.label, entry.arm, entry.icon, entry.locked)).collect();
+            format!(".with_swap(vec![{keys}]).with_arm_names({:?}, {:?}){entries}", swap.beam_name, swap.gun_name)
         });
         let art = gun.art.as_ref().map_or_else(String::new, |art| format!(".with_art({})", crate::services::codegen_mount_art::MountArtCodegen::expr(art)));
         format!(
@@ -184,6 +185,7 @@ impl CombatCodegen {
                 "with_art" => gun.art = method.args.first().and_then(crate::services::codegen_mount_art::MountArtCodegen::read),
                 "with_swap" => gun.swap.get_or_insert_with(ObjectGunSwap::default).keys = method.args.first().map(crate::services::codegen_beam::BeamCodegen::strings).unwrap_or_default(),
                 "with_arm_names" => Self::read_arm_names(&method.args, gun.swap.get_or_insert_with(ObjectGunSwap::default)),
+                "with_arm_entry" => gun.swap.get_or_insert_with(ObjectGunSwap::default).entries.push(Self::read_arm_entry(&method.args)),
                 _ => {}
             }
         }
@@ -198,6 +200,16 @@ impl CombatCodegen {
         };
         swap.beam_name = text(args.first()).unwrap_or_else(|| swap.beam_name.clone());
         swap.gun_name = text(args.get(1)).unwrap_or_else(|| swap.gun_name.clone());
+    }
+
+    /// `with_arm_entry("label", "arm", "icon", locked)`.
+    fn read_arm_entry(args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>) -> ObjectArmEntry {
+        let text = |at: usize| match args.get(at) {
+            Some(Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(text), .. })) => text.value(),
+            _ => String::new(),
+        };
+        let locked = matches!(args.get(3), Some(Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(locked), .. })) if locked.value);
+        ObjectArmEntry { label: text(0), arm: text(1), icon: text(2), locked }
     }
 
     fn read_ruin(expr: &Expr, position: [f32; 2], vitals: &mut ObjectVitals) {
@@ -409,7 +421,7 @@ mod tests {
         let line = CombatCodegen::object_lines(&ship);
         let back = CombatCodegen::read_vitals(&assignment(line.lines().next().unwrap_or_default()).right, [40.0, -12.0]);
         assert_eq!(back.and_then(|read| read.gauge), Some(hud), "a HUD gauge reads back");
-        let player_gun = ObjectGun { mount: GunMountSpec { kind: GunMountKind::Swivel, arc: 75.0, turn_rate: 300.0 }, swap: Some(ObjectGunSwap { keys: vec!["g".into()], beam_name: "Drill".into(), gun_name: "Rail".into() }), ..ObjectGun::default() };
+        let player_gun = ObjectGun { mount: GunMountSpec { kind: GunMountKind::Swivel, arc: 75.0, turn_rate: 300.0 }, swap: Some(ObjectGunSwap { keys: vec!["tab".into(), "g".into()], beam_name: "Drill".into(), gun_name: "Rail".into(), entries: vec![ObjectArmEntry { label: "Rail".into(), arm: "gun".into(), icon: "target".into(), locked: false }, ObjectArmEntry { label: "Drill".into(), arm: "beam".into(), icon: "laser".into(), locked: false }, ObjectArmEntry { label: "Lance".into(), arm: "gun".into(), icon: String::new(), locked: true }] }), ..ObjectGun::default() };
         ship.vitals = None;
         ship.gun = Some(player_gun.clone());
         assert_eq!(CombatCodegen::read_gun(&assignment(&CombatCodegen::object_lines(&ship)).right), Some(player_gun), "the player's trigger reads back");

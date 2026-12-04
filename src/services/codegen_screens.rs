@@ -9,7 +9,7 @@ use syn::punctuated::Punctuated;
 use syn::{Expr, ExprStruct, ItemFn, Lit, Member, Stmt, Token};
 
 use crate::core::project::SceneDocument;
-use crate::core::screens::{SceneGlass, SceneGlassInk, SceneGlassPanel, SceneHoldRule, SceneHose, SceneOutpostScreen, SceneScreens, SceneSettings, SceneStationIcons, SceneStationScreen};
+use crate::core::screens::{SceneDockLifts, SceneGlass, SceneGlassInk, SceneGlassPanel, SceneHoldRule, SceneHose, SceneOutpostScreen, SceneScreens, SceneSettings, SceneStationIcons, SceneStationScreen};
 use crate::services::codegen_landmark::LandmarkCodegen;
 use crate::services::codegen_motion::MotionCodegen;
 
@@ -148,14 +148,34 @@ impl ScreensCodegen {
             },
         );
         format!(
-            "quartz::screen::StationScreen {{ backdrop: {backdrop}, pad: quartz::screen::ShipPad {{ x: {x:?}, deck: {deck:?}, width: {width:?}, height: {height:?} }}, hose: {hose}, auto_sell: {}, auto_repair: {}, own_discount: {:?}, refuel_rate: {:?}, kind_words: {:?}.to_owned(), icons: {}, junk_override: {} }}",
+            "quartz::screen::StationScreen {{ backdrop: {backdrop}, pad: quartz::screen::ShipPad {{ x: {x:?}, deck: {deck:?}, width: {width:?}, height: {height:?} }}, hose: {hose}, auto_sell: {}, auto_repair: {}, own_discount: {:?}, refuel_rate: {:?}, kind_words: {:?}.to_owned(), icons: {}, junk_override: {}, lifts: {} }}",
             station.auto_sell,
             station.auto_repair,
             station.own_discount,
             station.refuel_rate,
             station.kind_words,
             Self::icons_expr(&station.icons),
-            Self::junk_expr(&station.junk_override)
+            Self::junk_expr(&station.junk_override),
+            Self::lifts_expr(station.lifts.as_ref())
+        )
+    }
+
+    /// The dock's lifts as engine code; none when there are none or a picture is not named (the
+    /// project's problems say which).
+    fn lifts_expr(lifts: Option<&SceneDockLifts>) -> String {
+        let Some(lifts) = lifts else { return "None".to_owned() };
+        let Some([base, sleeve, head, piston, pad]) = lifts.pictures().map(|(_, path)| Self::picture_load(path)).into_iter().collect::<Option<Vec<String>>>().and_then(|loads| <[String; 5]>::try_from(loads).ok()) else {
+            return "None".to_owned();
+        };
+        let places: Vec<String> = lifts.places.iter().map(|[across, down]| format!("({across:?}, {down:?})")).collect();
+        format!(
+            "Some(quartz::screen::DockLifts {{ art: quartz::screen::LiftArt {{ base: {base}, sleeve: {sleeve}, head: {head}, piston: {piston}, pad: {pad} }}, places: vec![{}], seat: {:?}, rest: {:?}, reach: ({:?}, {:?}), speed: {:?} }})",
+            places.join(", "),
+            lifts.seat,
+            lifts.rest,
+            lifts.reach[0],
+            lifts.reach[1],
+            lifts.speed
         )
     }
 
@@ -322,6 +342,27 @@ impl ScreensCodegen {
             kind_words: Self::field(written, "kind_words").and_then(LandmarkCodegen::words).unwrap_or(defaults.kind_words),
             icons: Self::field(written, "icons").and_then(Self::read_icons).unwrap_or(defaults.icons),
             junk_override: Self::field(written, "junk_override").map(Self::read_junk).unwrap_or_default(),
+            lifts: Self::field(written, "lifts").and_then(Self::unwrap_some).and_then(Self::read_lifts),
+        })
+    }
+
+    fn read_lifts(expr: &Expr) -> Option<SceneDockLifts> {
+        let written = Self::as_struct(expr)?;
+        let art = Self::field(written, "art").and_then(Self::as_struct)?;
+        let path = |name: &str| Self::field(art, name).map(Self::included_path).unwrap_or_default();
+        let defaults = SceneDockLifts::default();
+        let places = Self::field(written, "places").map(Self::items).unwrap_or_default().iter().filter_map(|place| <[f32; 2]>::try_from(Self::numbers(place)).ok()).collect();
+        Some(SceneDockLifts {
+            base: path("base"),
+            sleeve: path("sleeve"),
+            head: path("head"),
+            piston: path("piston"),
+            pad: path("pad"),
+            places,
+            seat: Self::number(written, "seat").unwrap_or(defaults.seat),
+            rest: Self::number(written, "rest").unwrap_or(defaults.rest),
+            reach: Self::field(written, "reach").map(Self::numbers).and_then(|reach| <[f32; 2]>::try_from(reach).ok()).unwrap_or(defaults.reach),
+            speed: Self::number(written, "speed").unwrap_or(defaults.speed),
         })
     }
 
@@ -450,6 +491,18 @@ mod tests {
                 kind_words: "TRADE HUB".into(),
                 icons: SceneStationIcons { trade: "crate".into(), missions: "none".into(), threats: "check".into(), ..SceneStationIcons::default() },
                 junk_override: [("salvage".to_owned(), false), ("storm gas".to_owned(), true)].into_iter().collect(),
+                lifts: Some(SceneDockLifts {
+                    base: "assets/station/lift_base.png".into(),
+                    sleeve: "assets/station/lift_sleeve.png".into(),
+                    head: "assets/station/lift_head.png".into(),
+                    piston: "assets/station/lift_piston.png".into(),
+                    pad: "assets/station/lift_pad.png".into(),
+                    places: vec![[985.0, 897.0], [1315.5, 896.0]],
+                    seat: 9.0,
+                    rest: 32.0,
+                    reach: [80.0, 150.0],
+                    speed: 65.0,
+                }),
             }),
             base: Some(SceneOutpostScreen { zoom: [0.5, 4.0], pad_clearance: 2, icons: [("turn".to_owned(), "plus".to_owned()), ("leave".to_owned(), "none".to_owned()), ("store".to_owned(), "flag".to_owned())].into_iter().collect() }),
             settings: Some(SceneSettings { shown: ["quality", "master", "left_handed", "reset_hints"].map(str::to_owned).to_vec(), reach: [280.0, 610.0] }),

@@ -30,7 +30,7 @@ impl GasGiantCodegen {
         let looks: Vec<String> = giant.looks.found.iter().map(|look| Self::literal("GasLook", look)).collect();
         let storm = giant.storm.as_ref().map_or_else(String::new, |storm| format!(".with_storm({})", Self::literal("GreatStorm", storm)));
         format!(
-            "quartz::gas_giant::GasGiant::new(vec![{}]).with_body({:?}, {:?}).with_seed({}).with_looks({}, vec![{}]).with_weather({}){storm}.with_dangers({}, {}).with_harvest({}).with_safety({}, {})",
+            "quartz::gas_giant::GasGiant::new(vec![{}]).with_body({:?}, {:?}).with_seed({}).with_looks({}, vec![{}]).with_weather({}){storm}.with_dangers({}, {}).with_stress({}).with_harvest({}).with_safety({}, {})",
             layers.join(", "),
             giant.air,
             giant.core,
@@ -40,6 +40,7 @@ impl GasGiantCodegen {
             Self::literal("GasWeather", &giant.weather),
             Self::literal("Lightning", &giant.lightning),
             Self::literal("Pressure", &giant.pressure),
+            Self::literal("HullStress", &giant.stress),
             Self::literal("GasHarvest", &giant.harvest),
             Self::literal("CloudRefuge", &giant.refuge),
             Self::literal("CloudFlying", &giant.flying),
@@ -77,6 +78,7 @@ impl GasGiantCodegen {
                 ("with_weather", [weather]) => giant.weather = Self::read_part(weather)?,
                 ("with_storm", [storm]) => giant.storm = Self::read_part(storm),
                 ("with_dangers", [lightning, pressure]) => (giant.lightning, giant.pressure) = (Self::read_part(lightning)?, Self::read_part(pressure)?),
+                ("with_stress", [stress]) => giant.stress = Self::read_part(stress)?,
                 ("with_harvest", [harvest]) => giant.harvest = Self::read_part(harvest)?,
                 ("with_safety", [refuge, flying]) => (giant.refuge, giant.flying) = (Self::read_part(refuge)?, Self::read_part(flying)?),
                 _ => {}
@@ -124,7 +126,7 @@ impl GasGiantCodegen {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::gas_giant::{ObjectCloudFlying, ObjectCloudRefuge, ObjectGasHarvest, ObjectGasLayer, ObjectGasLook, ObjectGasLooks, ObjectGasWeather, ObjectGreatStorm, ObjectLightning, ObjectPressure};
+    use crate::core::gas_giant::{ObjectCloudFlying, ObjectCloudRefuge, ObjectGasHarvest, ObjectGasLayer, ObjectGasLook, ObjectGasLooks, ObjectGasWeather, ObjectGreatStorm, ObjectHullStress, ObjectLightning, ObjectPressure};
 
     fn read_back(line: &str) -> Expr {
         let statement: syn::Stmt = syn::parse_str(line.trim()).unwrap_or_else(|error| panic!("{error}: {line}"));
@@ -145,7 +147,8 @@ mod tests {
             storm: Some(ObjectGreatStorm { bearing: -33.3, width: 48.0, top: 0.15, bottom: 0.6, rare: 0.16, wind: 36.0, strikes: 14.0 }),
             weather: ObjectGasWeather { day: 840.0, wind_period: 95.5 },
             lightning: ObjectLightning { gap: 3.2, warning: 1.6, reach: 71.0, scatter: 52.0, damage: 41.0, sight: 1300.0 },
-            pressure: ObjectPressure { bare: 0.31, per_hull: 0.0016, most: 0.88, frames_most: 0.2, damage: 14.0 },
+            pressure: ObjectPressure { bare: 0.31, per_hull: 0.0016, most: 0.88, frames_most: 0.2 },
+            stress: ObjectHullStress { from: 0.11, fill: 0.035, steep: 2.25, past: 7.5, pause: 2.75, drain: 0.15, damage: 5.5, growth: 2.5, creak: 0.55, groan: 0.85 },
             harvest: ObjectGasHarvest { rare: "storm gas".into(), storm: "squall gas".into(), intake_most: 3.0 },
             refuge: ObjectCloudRefuge { depth: 0.06, lift: 150.0 },
             flying: ObjectCloudFlying { react: 1.7, spare: 22.0, gauge_from: 0.5, pilots_to: 0.28 },

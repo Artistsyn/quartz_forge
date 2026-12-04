@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use syn::{Expr, ExprCall, ExprStruct, Member};
 
 use crate::core::ground::{
-    DrillAimKind, DrillTriggerKind, GroundColorsData, GroundLiquidLookData, GroundLookData, GroundOreLookData, GroundStyleKind, LiquidStyleKind, MagmaPocketsData, ObjectCarrier, ObjectMooring, ObjectDrill, ObjectSandBody, ObjectSurface, ObjectWalker, OreStyleKind, SurfaceDarknessData, SurfaceRecipeData, SurfaceSunData,
+    DrillAimKind, DrillTriggerKind, GroundColorsData, GroundLiquidLookData, GroundLookData, GroundOreLookData, GroundStyleKind, LiquidStyleKind, MagmaPocketsData, ObjectCarrier, ObjectMooring, ObjectDrill, ObjectSandBody, ObjectSurface, ObjectWalker, ObjectWalkerMoves, OreStyleKind, SurfaceDarknessData, SurfaceRecipeData, SurfaceSunData,
 };
 use crate::core::glow::GroundGlowData;
 use crate::core::marker::ObjectBeacon;
@@ -287,10 +287,51 @@ impl GroundCodegen {
     fn walker_expr(walker: &ObjectWalker) -> String {
         let logic = if walker.player { "" } else { ".driven_by_logic()" };
         let jet_keys = if walker.jet_keys.is_empty() { String::new() } else { format!(".with_jet_keys({})", Self::key_list(&walker.jet_keys)) };
+        let moves = walker.moves.as_ref().map_or_else(String::new, |moves| format!(".with_moves({})", Self::walker_moves_expr(moves)));
         format!(
-            "quartz::walker::Walker::new(quartz::walker::WalkerSpec {{ speed: {:?}, accel: {:?}, air_control: {:?}, jet: {:?}, jet_fuel: {:?}, jet_refill: {:?}, ceiling: {:?} }}){jet_keys}{logic}",
+            "quartz::walker::Walker::new(quartz::walker::WalkerSpec {{ speed: {:?}, accel: {:?}, air_control: {:?}, jet: {:?}, jet_fuel: {:?}, jet_refill: {:?}, ceiling: {:?} }}){jet_keys}{moves}{logic}",
             walker.speed, walker.accel, walker.air_control, walker.jet, walker.jet_fuel, walker.jet_refill, walker.ceiling
         )
+    }
+
+    /// A walker's dash and boost; key lists left empty keep the engine's (Q, E and Shift).
+    fn walker_moves_expr(moves: &ObjectWalkerMoves) -> String {
+        let mut fields = format!(
+            "dash_speed: {:?}, dash_distance: {:?}, dash_cooldown: {:?}, boost_push: {:?}, boost_fuel: {:?}, boost_height: {:?}, boost_time: {:?}, run_speed: {:?}",
+            moves.dash_speed, moves.dash_distance, moves.dash_cooldown, moves.boost_push, moves.boost_fuel, moves.boost_height, moves.boost_time, moves.run_speed
+        );
+        for (name, keys) in [("dash_left", &moves.dash_left), ("dash_right", &moves.dash_right), ("boost", &moves.boost)].into_iter().filter(|(_, keys)| !keys.is_empty()) {
+            let _ = write!(fields, ", {name}: {}", Self::key_list(keys));
+        }
+        format!("quartz::walker::WalkerMoves {{ {fields}, ..quartz::walker::WalkerMoves::default() }}")
+    }
+
+    fn read_walker_moves(expr: &Expr) -> Option<ObjectWalkerMoves> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut moves = ObjectWalkerMoves::default();
+        for (name, value) in Self::numbers_of(literal) {
+            match name.as_str() {
+                "dash_speed" => moves.dash_speed = value,
+                "dash_distance" => moves.dash_distance = value,
+                "dash_cooldown" => moves.dash_cooldown = value,
+                "boost_push" => moves.boost_push = value,
+                "boost_fuel" => moves.boost_fuel = value,
+                "boost_height" => moves.boost_height = value,
+                "boost_time" => moves.boost_time = value,
+                "run_speed" => moves.run_speed = value,
+                _ => {}
+            }
+        }
+        for field in &literal.fields {
+            let keys = WreckCodegen::strings(&field.expr);
+            match Self::field_name(&field.member).as_str() {
+                "dash_left" => moves.dash_left = keys,
+                "dash_right" => moves.dash_right = keys,
+                "boost" => moves.boost = keys,
+                _ => {}
+            }
+        }
+        Some(moves)
     }
 
     fn drill_expr(drill: &ObjectDrill) -> String {
@@ -345,6 +386,7 @@ impl GroundCodegen {
         if let Some(keys) = methods.iter().find(|method| method.method == "with_jet_keys").and_then(|method| method.args.first()) {
             walker.jet_keys = WreckCodegen::strings(keys);
         }
+        walker.moves = methods.iter().find(|method| method.method == "with_moves").and_then(|method| method.args.first()).and_then(Self::read_walker_moves);
         for (name, value) in Self::numbers_of(spec) {
             match name.as_str() {
                 "speed" => walker.speed = value,
@@ -643,7 +685,8 @@ mod tests {
         let mut mech = QuartzObjectBlueprint::new("mech".into(), "mech".into());
         (mech.w, mech.h) = (64.0, 64.0);
         let body = ObjectSandBody { size: Some([30.0, 56.0]), step_up: 6.0, grip: 0.7, safe_landing: 200.0, crash_damage: 0.3 };
-        let walker = ObjectWalker { speed: 90.0, jet: 400.0, ceiling: 450.0, player: false, jet_keys: vec!["w".into()], ..ObjectWalker::default() };
+        let moves = ObjectWalkerMoves { dash_left: vec!["a".into(), "q".into()], dash_distance: 70.0, dash_cooldown: 1.25, boost_push: 280.5, boost_fuel: 0.75, boost_height: 72.5, boost_time: 1.1, run_speed: 380.0, ..ObjectWalkerMoves::default() };
+        let walker = ObjectWalker { speed: 90.0, jet: 400.0, ceiling: 450.0, player: false, jet_keys: vec!["w".into()], moves: Some(moves), ..ObjectWalker::default() };
         let drill = ObjectDrill { reach: 70.0, arm: [16.0, 8.0], aim: DrillAimKind::Target, trigger: DrillTriggerKind::Manual, effect: Some("dust".into()), ..ObjectDrill::default() };
         let carrier = ObjectCarrier { craft: "rover".into(), drop_offset: [40.0, -2.0], board_range: 70.0, mend_time: 45.0, deploy_zoom: Some(5.5) };
         let beacon = ObjectBeacon { color: [1, 2, 3, 4], size: 40.0, inset: 90.5, distance_unit: 2.0, hide_while_controlled: false };
