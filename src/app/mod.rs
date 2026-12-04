@@ -47,6 +47,7 @@ mod galaxy_inspector;
 mod hostile_mark_inspector;
 mod hyperspace_inspector;
 mod premium_inspector;
+mod planet_globe_inspector;
 mod screens_inspector;
 mod sound_inspector;
 mod asteroid_inspector;

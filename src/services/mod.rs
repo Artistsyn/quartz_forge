@@ -46,6 +46,7 @@ pub mod codegen_shipyard;
 pub mod codegen_hostile_mark;
 pub mod codegen_hyperspace;
 pub mod codegen_premium;
+pub mod codegen_planet_globe;
 pub mod codegen_screens;
 pub mod codegen_sound;
 pub mod codegen_asteroids;

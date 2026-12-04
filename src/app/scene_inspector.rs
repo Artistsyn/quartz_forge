@@ -40,6 +40,7 @@ impl QuartzForgeApp {
         changed |= Fields::section(ui, "Hostile marks", false, |ui| super::hostile_mark_inspector::HostileMarkFields::body(ui, &mut scene.hostile_mark));
         changed |= Fields::section(ui, "Hyperspace jumps", false, |ui| super::hyperspace_inspector::HyperspaceFields::body(ui, &mut scene.hyperspace_look));
         changed |= Fields::section(ui, "Premium", false, |ui| super::premium_inspector::PremiumFields::body(ui, &mut scene.premium));
+        changed |= Fields::section(ui, "Planet globes", false, |ui| super::planet_globe_inspector::PlanetGlobeFields::body(ui, &mut scene.planet_globe));
         let root = self.project_root.clone();
         changed |= Fields::section(ui, "Sound (whole project)", false, |ui| super::sound_inspector::SoundFields::body(ui, &mut self.project_state.manifest.sounds, root.as_deref()));
         changed |= Fields::section(ui, "Screens", false, |ui| super::screens_inspector::ScreensFields::body(ui, &mut scene.screens));
