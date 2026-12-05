@@ -4686,6 +4686,8 @@ dependencies = [
  "lazy_static",
  "log",
  "naga",
+ "web-sys",
+ "web-time",
  "wgpu",
 ]
 
