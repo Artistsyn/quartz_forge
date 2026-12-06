@@ -12,7 +12,7 @@ use super::ground_inspector::GroundFields;
 use super::fields::Fields;
 use crate::core::marker::{MarkerShapeKind, ObjectBeacon, ObjectMarker};
 use crate::core::orbit::ObjectOrbit;
-use crate::core::ship_flight::{FlightPilotKind, FlightSteeringKind, ObjectFlight, ObjectOrbitHold};
+use crate::core::ship_flight::{FlightPilotKind, FlightSteeringKind, ObjectFlight, ObjectFlightHandling, ObjectOrbitHold};
 use super::tractor_inspector::TractorFields;
 use super::shell::ForgeTheme;
 use super::{effect_editor, AssetPreviewTextures, QuartzForgeApp, COLLISION_LAYER_FLAGS};
@@ -425,12 +425,46 @@ impl QuartzForgeApp {
             fields.ranged("Safe speed", "The flight computer holds thrust at this speed and says so; braking still works; 0 means none", &mut flight.handling.safe_speed, 0.0..=20000.0);
             fields.ranged("Alert speed", "While an alert stands (hostiles near, a find) the flight computer brakes to this speed; 0 means none", &mut flight.handling.alert_speed, 0.0..=20000.0);
             fields.ranged("Path ahead", "Seconds of predicted path drawn ahead of the ship (holding its controls); 0 draws none", &mut flight.path.seconds, 0.0..=120.0);
+            Self::drive_fields(fields, &mut flight.handling);
+            Self::safety_fields(fields, &mut flight.handling);
             Self::orbit_hold_fields(fields, flight);
             Self::nozzle_fields(fields, flight);
             if flight.pilot == FlightPilotKind::Dogfight {
                 CombatFields::dogfight(fields, &mut flight.dogfight);
             }
         })
+    }
+
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "dash charges are a small whole number")]
+    fn drive_fields(fields: &mut Fields<'_>, handling: &mut ObjectFlightHandling) {
+        let drive = &mut handling.drive;
+        fields.ranged("Boost cap", "Speed boosting may reach past the safe speed; 0 keeps boost under it. A shipyard's drive tiers set it for a built ship", &mut drive.boost_cap, 0.0..=20000.0);
+        fields.ranged("Heat per boost s", "Drive heat (0 to 1) each second of boost; at 1 it overheats and refuses boost", &mut drive.heat.per_boost_second, 0.0..=1.0);
+        fields.ranged("Heat per dash", "Drive heat each dash", &mut drive.heat.per_dash, 0.0..=1.0);
+        fields.ranged("Heat vent", "Heat vented each second", &mut drive.heat.vent, 0.0..=1.0);
+        fields.ranged("Boost again under", "An overheated drive boosts again once its heat is under this", &mut drive.heat.resume, 0.0..=1.0);
+        fields.ranged("Dash speed", "A tapped strafe key dashes sideways at this speed; 0 means no dash", &mut drive.dash.speed, 0.0..=2000.0);
+        fields.ranged("Dash seconds", "How long a dash pushes", &mut drive.dash.seconds, 0.0..=2.0);
+        let mut charges = f32::from(drive.dash.charges);
+        fields.ranged("Dash charges", "Dashes in hand; each comes back after the recharge", &mut charges, 0.0..=9.0);
+        drive.dash.charges = charges.round().clamp(0.0, 255.0) as u8;
+        fields.ranged("Dash recharge", "Seconds for a spent dash to come back", &mut drive.dash.recharge, 0.0..=30.0);
+        fields.ranged("Flip turn", "A double-tapped reverse swings the nose against the motion at this times the turn rate; 0 means no flip", &mut drive.flip_turn, 0.0..=5.0);
+    }
+
+    fn safety_fields(fields: &mut Fields<'_>, handling: &mut ObjectFlightHandling) {
+        let safety = &mut handling.safety;
+        for (kind, band) in [("Planet", &mut safety.planet), ("Giant", &mut safety.giant), ("Belt", &mut safety.belt)] {
+            fields.ranged(&format!("{kind} safety"), "The flight computer eases the ship to this speed near this kind of body (planets from the ground, giants from the cloud tops, belts from their rocks); 0 means none", &mut band.limit, 0.0..=20000.0);
+            fields.ranged(&format!("{kind} near"), "World units from the edge within which the limit holds in full", &mut band.near, 0.0..=20000.0);
+            fields.ranged(&format!("{kind} ease"), "World units beyond that over which it eases back to the safe speed", &mut band.ease, 0.0..=20000.0);
+        }
+        let view = &mut handling.view;
+        fields.ranged("View lead", "Seconds of its speed the view aims ahead of the followed ship", &mut view.lead_seconds, 0.0..=2.0);
+        fields.ranged("View lead most", "The most the view leads, as a share of its half width", &mut view.lead_most, 0.0..=1.0);
+        fields.ranged("Zoom out from", "Speed at which the view starts to widen", &mut view.zoom_from, 0.0..=20000.0);
+        fields.ranged("Zoom out full", "Speed at which it is widest", &mut view.zoom_full, 0.0..=20000.0);
+        fields.ranged("Zoom out to", "The share of the zoom it keeps at full speed (1 or 0: no widening)", &mut view.zoom_most, 0.0..=1.0);
     }
 
     fn nozzle_fields(fields: &mut Fields<'_>, flight: &mut ObjectFlight) {

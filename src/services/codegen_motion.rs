@@ -9,6 +9,7 @@ use crate::core::orbit::ObjectOrbit;
 
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 use crate::core::ship_flight::{FlightPilotKind, FlightSteeringKind, ObjectFlight, ObjectOrbitHold};
+use crate::services::codegen_flight_feel::FlightFeelCodegen;
 use crate::services::codegen_wreck::WreckCodegen;
 
 /// Writes and reads ship flight and rails code.
@@ -74,8 +75,9 @@ impl MotionCodegen {
         let nozzles: Vec<String> = flight.nozzles.iter().map(|[x, y, width]| format!("quartz::engine_flame::EngineNozzle {{ at: ({x:?}, {y:?}), width: {width:?} }}")).collect();
         let nozzles = if nozzles.is_empty() { String::new() } else { format!(".with_nozzles(vec![{}])", nozzles.join(", ")) };
         let steering = if flight.handling.steering == FlightSteeringKind::Point { ".with_steering(quartz::flight::FlightSteering::Point)" } else { "" };
+        let feel = FlightFeelCodegen::fields(&flight.handling);
         format!(
-            "    {}.flight = Some(Box::new(quartz::flight::Flight::new(quartz::flight::FlightSpec {{ thrust: {:?}, reverse: {:?}, strafe: {:?}, turn_rate: {:?}, turn_accel: {:?}, boost: {:?}, assist_cap: {:?}, safe_speed: {:?}, alert_speed: {:?} }}, {pilot}).with_assist({}){steering}{path}{hold}{nozzles}));\n",
+            "    {}.flight = Some(Box::new(quartz::flight::Flight::new(quartz::flight::FlightSpec {{ thrust: {:?}, reverse: {:?}, strafe: {:?}, turn_rate: {:?}, turn_accel: {:?}, boost: {:?}, assist_cap: {:?}, safe_speed: {:?}, alert_speed: {:?}, {feel}..quartz::flight::FlightSpec::default() }}, {pilot}).with_assist({}){steering}{path}{hold}{nozzles}));\n",
             blueprint.id, flight.thrust, flight.reverse, flight.strafe, flight.turn_rate, flight.turn_accel, flight.boost, flight.handling.assist_cap, flight.handling.safe_speed, flight.handling.alert_speed, flight.handling.assist
         )
     }
@@ -182,8 +184,11 @@ impl MotionCodegen {
             Expr::Struct(spec) if spec.path.segments.last().is_some_and(|last| last.ident == "FlightSpec") => {
                 *found = true;
                 for field in &spec.fields {
-                    let (Member::Named(name), Some(value)) = (&field.member, Self::number(&field.expr)) else { continue };
-                    Self::set(flight, &name.to_string(), value);
+                    let Member::Named(name) = &field.member else { continue };
+                    match Self::number(&field.expr) {
+                        Some(value) => Self::set(flight, &name.to_string(), value),
+                        None => FlightFeelCodegen::read(&mut flight.handling, &name.to_string(), &field.expr),
+                    }
                 }
             }
             _ => {}
@@ -304,12 +309,29 @@ mod tests {
         assert!(MotionCodegen::object_lines(&ship).is_empty());
         let path = crate::core::ship_flight::ObjectFlightPath { seconds: 12.5, color: [1, 2, 3, 4] };
         let orbit_hold = Some(ObjectOrbitHold { keys: vec!["o".into(), "p".into()], height: 260.5 });
-        let flight = ObjectFlight { pilot: FlightPilotKind::Manual, thrust: 412.5, handling: crate::core::ship_flight::ObjectFlightHandling { assist: false, assist_cap: 900.0, safe_speed: 650.0, alert_speed: 240.0, steering: FlightSteeringKind::Point }, path, orbit_hold, nozzles: vec![[-12.5, 40.0, 10.0], [12.5, 40.0, 10.0]], ..ObjectFlight::default() };
+        let flight = ObjectFlight { pilot: FlightPilotKind::Manual, thrust: 412.5, handling: crate::core::ship_flight::ObjectFlightHandling { assist: false, assist_cap: 900.0, safe_speed: 650.0, alert_speed: 240.0, steering: FlightSteeringKind::Point, ..Default::default() }, path, orbit_hold, nozzles: vec![[-12.5, 40.0, 10.0], [12.5, 40.0, 10.0]], ..ObjectFlight::default() };
         ship.flight = Some(flight.clone());
         let line = MotionCodegen::object_lines(&ship);
         let statement: syn::Stmt = syn::parse_str(line.trim()).unwrap_or_else(|error| panic!("{error}: {line}"));
         let syn::Stmt::Expr(Expr::Assign(assign), _) = statement else { panic!("{line}") };
         assert_eq!(MotionCodegen::read_flight(&assign.right), Some(flight));
+    }
+
+    #[test]
+    fn a_ships_drive_safety_bands_and_speed_view_are_written_and_read_back_unchanged() {
+        use crate::core::ship_flight::{ObjectDash, ObjectDriveHeat, ObjectFlightDrive, ObjectFlightHandling, ObjectSafetyBand, ObjectSafetyBands, ObjectSpeedView};
+        let mut ship = QuartzObjectBlueprint::new("ship".into(), "ship".into());
+        let drive = ObjectFlightDrive { boost_cap: 1350.0, heat: ObjectDriveHeat { per_boost_second: 0.08, per_dash: 0.15, vent: 0.2, resume: 0.5 }, dash: ObjectDash { speed: 280.0, seconds: 0.15, charges: 2, recharge: 2.5 }, flip_turn: 1.3 };
+        let safety = ObjectSafetyBands { planet: ObjectSafetyBand { limit: 700.0, near: 800.0, ease: 1700.0 }, giant: ObjectSafetyBand { limit: 1000.0, near: 0.0, ease: 1500.0 }, belt: ObjectSafetyBand { limit: 700.0, near: 600.0, ease: 800.0 } };
+        let view = ObjectSpeedView { lead_seconds: 0.35, lead_most: 0.25, zoom_from: 700.0, zoom_full: 2000.0, zoom_most: 0.75 };
+        let flight = ObjectFlight { handling: ObjectFlightHandling { safe_speed: 1000.0, drive, safety, view, ..ObjectFlightHandling::default() }, ..ObjectFlight::default() };
+        ship.flight = Some(flight.clone());
+        let line = MotionCodegen::object_lines(&ship);
+        let statement: syn::Stmt = syn::parse_str(line.trim()).unwrap_or_else(|error| panic!("{error}: {line}"));
+        let syn::Stmt::Expr(Expr::Assign(assign), _) = statement else { panic!("{line}") };
+        assert_eq!(MotionCodegen::read_flight(&assign.right), Some(flight), "{line}");
+        ship.flight = Some(ObjectFlight::default());
+        assert!(!MotionCodegen::object_lines(&ship).contains("drive:"), "off, nothing written");
     }
 
     #[test]

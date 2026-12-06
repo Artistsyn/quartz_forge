@@ -4,6 +4,7 @@ pub mod codegen;
 #[cfg(feature = "gui")]
 pub mod lighting_preview;
 pub mod codegen_text;
+pub mod codegen_flight_feel;
 pub mod codegen_motion;
 pub mod codegen_combat;
 pub mod codegen_ground;
