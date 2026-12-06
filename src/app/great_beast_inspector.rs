@@ -31,6 +31,8 @@ impl GreatBeastFields {
         ui.separator();
         changed |= Self::fight(ui, plan);
         ui.separator();
+        changed |= Self::brain(ui, plan);
+        ui.separator();
         changed |= Self::plan_json(ui, &blueprint.id, plan);
         for problem in plan.problems() {
             ui.colored_label(egui::Color32::YELLOW, problem);
@@ -93,6 +95,19 @@ impl GreatBeastFields {
             let mut loot = fight.loot.iter().map(|share| format!("{} x{}", share.material, share.units)).collect::<Vec<_>>().join(", ");
             fields.text("Loot", "Exact loot its remains hold: material xUnits, comma separated", &mut loot);
             fight.loot = Self::names(&loot).iter().filter_map(|share| share.rsplit_once(" x").and_then(|(material, units)| Some(ObjectBeastLoot { material: material.trim().to_owned(), units: units.parse().ok()? }))).collect();
+        })
+    }
+
+    /// How it hunts: heal while fleeing, how far from home it follows, seconds between attacks,
+    /// the rally share and its stagger pose; attack overrides live in the plan JSON.
+    fn brain(ui: &mut egui::Ui, plan: &mut ObjectGreatBeast) -> bool {
+        Fields::grid(ui, "object_great_beast_brain", |fields| {
+            let brain = &mut plan.fight.brain;
+            fields.ranged("Heal", "Share of its hull it heals a second while it flees to its lair in the last phase", &mut brain.heal, 0.0..=0.2);
+            fields.number("Lair", "World units from its home it follows the player before it turns home", &mut brain.lair, 50.0);
+            fields.ranged("Cooldown", "Seconds between attacks in the first phase; each later phase takes a quarter off", &mut brain.cooldown, 0.5..=8.0);
+            fields.ranged("Rally", "Hull share above the last phase's mark at which a fleeing creature fights again", &mut brain.rally, 0.0..=0.5);
+            fields.text("Stagger pose", "The pose it holds while staggered (no attack while staggered)", &mut brain.stagger_pose);
         })
     }
 
@@ -171,6 +186,9 @@ mod tests {
             let mut frame = context.run_ui(egui::RawInput::default(), |root| {
                 egui::CentralPanel::default().show(root, |ui| {
                     assert!(!GreatBeastFields::body(ui, &mut kite), "drawing alone changes nothing");
+                    let mut brained = plan.clone();
+                    assert!(!GreatBeastFields::brain(ui, &mut brained), "drawing the brain changes nothing");
+                    assert_eq!(brained.fight.brain.stagger_pose, "stagger");
                 });
             });
             frame.textures_delta.clear();
