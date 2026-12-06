@@ -6,7 +6,7 @@
 use eframe::egui;
 
 use super::fields::Fields;
-use crate::core::great_beast::{BeastDrawing, BeastPattern, ObjectBeastLoot, ObjectGreatBeast};
+use crate::core::great_beast::{BeastAttackKind, BeastDrawing, BeastPattern, ObjectBeastLoot, ObjectGreatBeast};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 
 pub(super) struct GreatBeastFields;
@@ -108,7 +108,24 @@ impl GreatBeastFields {
             fields.ranged("Cooldown", "Seconds between attacks in the first phase; each later phase takes a quarter off", &mut brain.cooldown, 0.5..=8.0);
             fields.ranged("Rally", "Hull share above the last phase's mark at which a fleeing creature fights again", &mut brain.rally, 0.0..=0.5);
             fields.text("Stagger pose", "The pose it holds while staggered (no attack while staggered)", &mut brain.stagger_pose);
+            let calls = Self::calls(plan);
+            fields.label("Calls", "The world systems its pieces let it call (lightning, magma, gas pocket, thaw, freeze, collapse, current); a world answers only those it has");
+            fields.label(if calls.is_empty() { "none" } else { calls.as_str() }, "");
         })
+    }
+
+    /// The environment calls the plan's pieces, combos and attack overrides name, with the world
+    /// system of each override that says one.
+    fn calls(plan: &ObjectGreatBeast) -> String {
+        let mut named: Vec<String> = plan.pieces.iter().flat_map(|piece| piece.grants.iter()).chain(plan.combos.iter().flat_map(|combo| combo.grants.iter())).filter(|name| name.ends_with("_call")).cloned().collect();
+        named.sort();
+        named.dedup();
+        let overrides = plan.fight.brain.attacks.iter().filter(|attack| attack.kind == BeastAttackKind::Call);
+        for attack in overrides {
+            named.retain(|name| *name != attack.name);
+            named.push(format!("{} ({:?})", attack.name, attack.call));
+        }
+        named.join(", ")
     }
 
     fn lists(ui: &mut egui::Ui, plan: &mut ObjectGreatBeast) -> bool {
@@ -199,5 +216,14 @@ mod tests {
         GreatBeastFields::allow(&mut patterns, BeastPattern::Plain, false);
         assert_eq!(patterns, vec![BeastPattern::Spots]);
         assert_eq!(GreatBeastFields::names(" storm, ,crest "), vec!["storm".to_owned(), "crest".to_owned()]);
+    }
+
+    #[test]
+    fn the_brain_lists_the_calls_its_pieces_grant_with_each_overrides_world_system() {
+        use crate::core::great_beast::{BeastWorldCall, ObjectBeastAttack};
+        let mut plan = ObjectGreatBeast { pieces: vec![ObjectBeastPiece { name: "sac".into(), grants: vec!["bolt_call".into(), "puff".into(), "current_call".into()], ..ObjectBeastPiece::default() }], ..ObjectGreatBeast::default() };
+        assert_eq!(GreatBeastFields::calls(&plan), "bolt_call, current_call");
+        plan.fight.brain.attacks.push(ObjectBeastAttack { name: "current_call".into(), kind: BeastAttackKind::Call, call: BeastWorldCall::Current, ..ObjectBeastAttack::default() });
+        assert_eq!(GreatBeastFields::calls(&plan), "bolt_call, current_call (Current)");
     }
 }

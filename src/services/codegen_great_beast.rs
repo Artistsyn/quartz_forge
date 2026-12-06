@@ -71,6 +71,7 @@ mod tests {
         };
         plan.palette.patterns = vec![BeastPattern::Plain, BeastPattern::Bands];
         plan.base.hull = 1200.0;
+        plan.fight.brain.attacks = vec![crate::core::great_beast::ObjectBeastAttack { name: "magma_call".into(), kind: crate::core::great_beast::BeastAttackKind::Call, call: crate::core::great_beast::BeastWorldCall::Magma, tell: 1.8, reach: 1200.0, area: 150.0, ..Default::default() }];
         plan
     }
 
