@@ -507,6 +507,9 @@ fn parse_object_followup_expr(
                     "motion" => {
                         object.motion_set = crate::services::codegen_motion_set::MotionSetCodegen::read_motion_set(&assign.right);
                     }
+                    "great_beast" => {
+                        object.great_beast = crate::services::codegen_great_beast::GreatBeastCodegen::read_great_beast(&assign.right);
+                    }
                     "constructor" => {
                         object.constructor = crate::services::codegen_base::OutpostCodegen::read_constructor(&assign.right);
                     }
@@ -8475,7 +8478,7 @@ fn is_synful_object_flag_stmt(stmt: &Stmt) -> bool {
     let Expr::Field(field) = &*assign.left else { return false };
     matches!(&field.member, Member::Named(m)
         if m == "unlit" || m == "weather" || m == "shadow_caster" || m == "shadow_circle" || m == "shadow_outline" || m == "flight" || m == "orbit" || m == "marker"
-            || m == "vitals" || m == "gun" || m == "sand_body" || m == "walker" || m == "drill" || m == "carrier" || m == "tractor" || m == "deflector" || m == "tow" || m == "beam" || m == "landmark" || m == "gas_giant" || m == "gas_gear" || m == "hyperdrive" || m == "flare" || m == "ruin_card" || m == "umbra" || m == "cargo" || m == "station" || m == "chart" || m == "radar" || m == "scanner" || m == "rig_bay" || m == "mining_rig" || m == "guide" || m == "beacon" || m == "motion")
+            || m == "vitals" || m == "gun" || m == "sand_body" || m == "walker" || m == "drill" || m == "carrier" || m == "tractor" || m == "deflector" || m == "tow" || m == "beam" || m == "landmark" || m == "gas_giant" || m == "gas_gear" || m == "hyperdrive" || m == "flare" || m == "ruin_card" || m == "umbra" || m == "cargo" || m == "station" || m == "chart" || m == "radar" || m == "scanner" || m == "rig_bay" || m == "mining_rig" || m == "guide" || m == "beacon" || m == "motion" || m == "great_beast")
 }
 
 /// True if a setup_scene statement is the camera-authoring block that

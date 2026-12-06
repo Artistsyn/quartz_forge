@@ -1,0 +1,185 @@
+//! A great creature in the inspector: its family, drawing way, size range, drift and base traits,
+//! the palette rule, then each slot (weak point, mirrored, its piece options) and each kit piece
+//! (picture, abilities, tags), with the combos and poses (`quartz::great_beast`). The slot joints,
+//! traits, combos and poses are edited as the plan's JSON below, which is applied when it reads.
+
+use eframe::egui;
+
+use super::fields::Fields;
+use crate::core::great_beast::{BeastDrawing, BeastPattern, ObjectBeastLoot, ObjectGreatBeast};
+use crate::core::quartz_domain::QuartzObjectBlueprint;
+
+pub(super) struct GreatBeastFields;
+
+impl GreatBeastFields {
+    const PATTERNS: [(BeastPattern, &'static str); 4] = [(BeastPattern::Plain, "plain"), (BeastPattern::Bands, "bands"), (BeastPattern::Spots, "spots"), (BeastPattern::Stripes, "stripes")];
+
+    /// The section's body. True when anything changed.
+    pub(super) fn body(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
+        let mut has = blueprint.great_beast.is_some();
+        let mut changed = Fields::grid(ui, "object_great_beast", |fields| {
+            fields.check("Great creature", "A big multi-part animal built from a body plan of slots and kit pieces, bred per world from a seed", &mut has);
+        });
+        if has != blueprint.great_beast.is_some() {
+            blueprint.great_beast = has.then(ObjectGreatBeast::default);
+            changed = true;
+        }
+        let Some(plan) = &mut blueprint.great_beast else { return changed };
+        changed |= Self::family(ui, plan);
+        ui.separator();
+        changed |= Self::lists(ui, plan);
+        ui.separator();
+        changed |= Self::fight(ui, plan);
+        ui.separator();
+        changed |= Self::plan_json(ui, &blueprint.id, plan);
+        for problem in plan.problems() {
+            ui.colored_label(egui::Color32::YELLOW, problem);
+        }
+        changed
+    }
+
+    fn family(ui: &mut egui::Ui, plan: &mut ObjectGreatBeast) -> bool {
+        Fields::grid(ui, "object_great_beast_family", |fields| {
+            fields.text("Family", "The family name; each world breeds its own species of it", &mut plan.family);
+            fields.choice("Drawing", "Side-on stands upright to the local up; top-down turns with its heading", &mut plan.drawing, &[(BeastDrawing::SideOn, "side-on"), (BeastDrawing::TopDown, "top-down")]);
+            fields.ranged("Pixel", "World units per plan pixel at size 1", &mut plan.pixel, 0.05..=20.0);
+            fields.pair_of("Size range", "Least and most size a seed breeds (0.8 to 1.25 by default)", &mut plan.size, 0.01);
+            fields.ranged("Drift", "World units a second it drifts along its heading with no brain", &mut plan.drift, 0.0..=400.0);
+            fields.number("Base hull", "Hull before its pieces and size", &mut plan.base.hull, 10.0);
+            fields.number("Base speed", "World units a second before its pieces and size", &mut plan.base.speed, 1.0);
+            fields.ranged("Base armour", "Share of damage its hide turns away before its pieces", &mut plan.base.armour, 0.0..=0.9);
+            fields.number("Base notice", "World units it notices from before its pieces and temper", &mut plan.base.notice, 5.0);
+            fields.ranged("Hide hue", "The hide's hue as the kit art is drawn", &mut plan.palette.hide_hue, 0.0..=360.0);
+            fields.ranged("Glow hue", "The glow's hue as the art is drawn; pixels near it glow", &mut plan.palette.glow_hue, 0.0..=360.0);
+            fields.pair_of("Secondary spread", "Degrees the secondary sits from the hide, least and most", &mut plan.palette.spread, 1.0);
+            fields.pair_of("Glow turn", "Degrees the glow sits from the hide, least and most (contrast)", &mut plan.palette.glow_turn, 1.0);
+            fields.pair_of("Hide saturation", "Least and most saturation of hide and secondary", &mut plan.palette.hide_saturation, 0.01);
+            fields.pair_of("Glow saturation", "Least and most saturation of the glow", &mut plan.palette.glow_saturation, 0.01);
+            for (pattern, name) in Self::PATTERNS {
+                let mut allowed = plan.palette.patterns.contains(&pattern);
+                fields.check(&format!("Pattern: {name}"), "A seed may lay this secondary-colour mask over the hide", &mut allowed);
+                Self::allow(&mut plan.palette.patterns, pattern, allowed);
+            }
+        })
+    }
+
+    fn allow(patterns: &mut Vec<BeastPattern>, pattern: BeastPattern, allowed: bool) {
+        if allowed && !patterns.contains(&pattern) {
+            patterns.push(pattern);
+        } else if !allowed {
+            patterns.retain(|kept| *kept != pattern);
+        }
+    }
+
+    /// The fight and its boss presence: armour per kind of part, breaking, stagger, phases,
+    /// the arrival card's kicker, the fight music, the leash, the sac's gas and the exact loot.
+    fn fight(ui: &mut egui::Ui, plan: &mut ObjectGreatBeast) -> bool {
+        Fields::grid(ui, "object_great_beast_fight", |fields| {
+            let fight = &mut plan.fight;
+            fields.pair_of("Hide armour", "Least and most share of a hit hide lets through (a piece's armour picks within)", &mut fight.hide, 0.01);
+            fields.pair_of("Plate armour", "Least and most share of a hit a plate lets through", &mut fight.plates, 0.01);
+            fields.pair_of("Weak armour", "Least and most share of a hit a weak point lets through (above 1 takes more)", &mut fight.weak, 0.01);
+            fields.ranged("Part hull", "Share of the body's hull a plate or weak point holds before it breaks", &mut fight.part_hull, 0.01..=1.0);
+            fields.ranged("Stagger", "Seconds a broken weak point staggers it, armour open", &mut fight.stagger, 0.0..=6.0);
+            fields.text("Card kicker", "The line under its name on the arrival card and the boss bar", &mut fight.kicker);
+            fields.number("Leash", "World units from the player past which the fight is left and it heals", &mut fight.leash, 50.0);
+            fields.text("Sac gas", "The gas a burst sac lets out (its puffs carry it as a tag)", &mut fight.puff);
+            let mut music = fight.music.join(", ");
+            fields.text("Fight music", "Music contexts tried in the fight, first first (comma separated)", &mut music);
+            fight.music = Self::names(&music);
+            let mut phases = fight.phases.iter().map(f32::to_string).collect::<Vec<_>>().join(", ");
+            fields.text("Phase marks", "Hull shares where each later phase starts, highest first", &mut phases);
+            fight.phases = Self::names(&phases).iter().filter_map(|mark| mark.parse().ok()).collect();
+            let mut loot = fight.loot.iter().map(|share| format!("{} x{}", share.material, share.units)).collect::<Vec<_>>().join(", ");
+            fields.text("Loot", "Exact loot its remains hold: material xUnits, comma separated", &mut loot);
+            fight.loot = Self::names(&loot).iter().filter_map(|share| share.rsplit_once(" x").and_then(|(material, units)| Some(ObjectBeastLoot { material: material.trim().to_owned(), units: units.parse().ok()? }))).collect();
+        })
+    }
+
+    fn lists(ui: &mut egui::Ui, plan: &mut ObjectGreatBeast) -> bool {
+        Fields::grid(ui, "object_great_beast_lists", |fields| {
+            fields.label(&format!("Slots ({} parts of {})", plan.part_count(), ObjectGreatBeast::MOST_PARTS), "Each slot takes one piece a seed picks from its options; a mirrored slot draws twice");
+            for slot in &mut plan.slots {
+                fields.check(&format!("  {} weak point", slot.name), "A weak point: fixed by the plan whatever piece fills it", &mut slot.weak);
+                fields.check(&format!("  {} mirrored", slot.name), "Drawn twice: across the body (top-down) or once more behind it (side-on)", &mut slot.mirror);
+                let mut options = slot.options.join(", ");
+                fields.text(&format!("  {} options", slot.name), "Kit piece names, comma separated", &mut options);
+                slot.options = Self::names(&options);
+            }
+            fields.label(&format!("Kit pieces ({})", plan.pieces.len()), "Each piece's picture and what it gives the creature");
+            for piece in &mut plan.pieces {
+                fields.text(&format!("  {} picture", piece.name), "Project-relative picture, drawn as the plan faces", &mut piece.image);
+                let mut grants = piece.grants.join(", ");
+                fields.text(&format!("  {} grants", piece.name), "Abilities it gives the moveset, comma separated", &mut grants);
+                piece.grants = Self::names(&grants);
+                let mut tags = piece.tags.join(", ");
+                fields.text(&format!("  {} tags", piece.name), "Marks combos may need, comma separated", &mut tags);
+                piece.tags = Self::names(&tags);
+            }
+            for combo in &plan.combos {
+                fields.label(&format!("Combo: {} -> {}", combo.needs.join(" + "), combo.grants.join(", ")), "Pieces together unlock these abilities");
+            }
+        })
+    }
+
+    fn names(written: &str) -> Vec<String> {
+        written.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect()
+    }
+
+    /// The whole plan as JSON, applied when it reads as a plan; a reading error is shown.
+    fn plan_json(ui: &mut egui::Ui, owner: &str, plan: &mut ObjectGreatBeast) -> bool {
+        let id = ui.id().with(("great_beast_json", owner));
+        let mut written = ui.data(|memory| memory.get_temp::<String>(id)).unwrap_or_else(|| serde_json::to_string_pretty(plan).unwrap_or_default());
+        ui.label("Plan JSON (joints, traits, combos, poses):");
+        let edited = ui.add(egui::TextEdit::multiline(&mut written).desired_rows(8).code_editor()).changed();
+        let mut changed = false;
+        if edited {
+            match serde_json::from_str::<ObjectGreatBeast>(&written) {
+                Ok(read) => {
+                    changed = read != *plan;
+                    *plan = read;
+                }
+                Err(error) => {
+                    ui.colored_label(egui::Color32::YELLOW, format!("not applied: {error}"));
+                }
+            }
+            ui.data_mut(|memory| memory.insert_temp(id, written));
+        } else {
+            ui.data_mut(|memory| memory.remove::<String>(id));
+        }
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::great_beast::{BeastPartKind, ObjectBeastPiece, ObjectBeastSlot};
+
+    #[test]
+    fn the_section_draws_headless_for_a_full_plan_and_changes_nothing_by_drawing() {
+        let mut kite = QuartzObjectBlueprint::new("kite".into(), "kite".into());
+        let plan = ObjectGreatBeast {
+            family: "kite".into(),
+            slots: vec![ObjectBeastSlot { name: "core".into(), weak: true, options: vec!["core".into()], ..ObjectBeastSlot::default() }],
+            pieces: vec![ObjectBeastPiece { name: "core".into(), class: BeastPartKind::Segment, image: "assets/core.png".into(), grants: vec!["gust".into()], ..ObjectBeastPiece::default() }],
+            ..ObjectGreatBeast::default()
+        };
+        kite.great_beast = Some(plan.clone());
+        let context = egui::Context::default();
+        for _ in 0..2 {
+            let mut frame = context.run_ui(egui::RawInput::default(), |root| {
+                egui::CentralPanel::default().show(root, |ui| {
+                    assert!(!GreatBeastFields::body(ui, &mut kite), "drawing alone changes nothing");
+                });
+            });
+            frame.textures_delta.clear();
+        }
+        assert_eq!(kite.great_beast, Some(plan));
+        let mut patterns = vec![BeastPattern::Plain];
+        GreatBeastFields::allow(&mut patterns, BeastPattern::Spots, true);
+        GreatBeastFields::allow(&mut patterns, BeastPattern::Plain, false);
+        assert_eq!(patterns, vec![BeastPattern::Spots]);
+        assert_eq!(GreatBeastFields::names(" storm, ,crest "), vec!["storm".to_owned(), "crest".to_owned()]);
+    }
+}
