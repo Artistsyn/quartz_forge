@@ -60,6 +60,12 @@ impl DataTools {
         })
     }
 
+    /// Every world's ground problems (`ObjectSurface::problems`), each named by scene and object.
+    fn surface_problems(manifest: &ProjectManifest) -> Vec<String> {
+        let worlds = manifest.scenes.iter().flat_map(|scene| scene.objects.iter().filter_map(move |world| world.surface.as_ref().map(|surface| (scene, world, surface))));
+        worlds.flat_map(|(scene, world, surface)| surface.problems().into_iter().map(move |problem| format!("{} {}: {problem}", scene.name, world.id))).collect()
+    }
+
     fn check(root: &Path) -> Result<Value> {
         let store = ProjectStore::new(root);
         let (manifest, report) = store.load().with_context(|| format!("failed to load {}", root.display()))?;
@@ -93,7 +99,7 @@ impl DataTools {
                 "problems": manifest.sounds.problems(),
                 "missing_files": manifest.sounds.missing_files(root),
             },
-            "warnings": report.warnings,
+            "warnings": report.warnings.iter().cloned().chain(manifest.scenes.iter().flat_map(|scene| crate::core::goods_sources::GoodsCheck::of(scene).warnings())).chain(Self::surface_problems(&manifest)).collect::<Vec<_>>(),
             "older_single_file_project": report.legacy,
         }))
     }
@@ -207,5 +213,48 @@ impl DataTools {
                 "A logic tree runs every frame; an event runs its action, or its linked logic tree, when it fires."
             ]
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::DataTools;
+    use crate::core::base::{ObjectBuildTier, ObjectOutpostModule};
+    use crate::core::project::ProjectManifest;
+    use crate::core::quartz_domain::QuartzObjectBlueprint;
+    use crate::core::store::ProjectStore;
+
+    #[test]
+    fn the_data_check_warns_on_a_bill_material_nothing_makes() {
+        let root = std::env::temp_dir().join(format!("qf_goods_check_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut manifest = ProjectManifest::new("goods".into());
+        let mut depot = QuartzObjectBlueprint::new("depot".into(), "depot".into());
+        depot.outpost_module = Some(ObjectOutpostModule { tiers: vec![ObjectBuildTier { materials: [("heartstone".to_owned(), 3)].into(), ..ObjectBuildTier::default() }], ..ObjectOutpostModule::default() });
+        manifest.scenes[0].objects.push(depot);
+        ProjectStore::new(&root).save(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let report = DataTools::call("qf_project_data_check", &json!({}), Some(root.clone())).and_then(Result::ok).unwrap_or_default();
+        let warnings = report["warnings"].as_array().cloned().unwrap_or_default();
+        assert!(warnings.iter().any(|warning| warning.as_str().is_some_and(|words| words.contains("depot tier 1") && words.contains("`heartstone`"))), "{report}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_data_check_warns_on_a_surface_trickling_a_material_it_does_not_know() {
+        let root = std::env::temp_dir().join(format!("qf_surface_check_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut manifest = ProjectManifest::new("surface".into());
+        let mut world = QuartzObjectBlueprint::new("world".into(), "world".into());
+        let mut surface = crate::core::ground::ObjectSurface::default();
+        surface.own.trickle = vec![crate::core::ground_kind::GroundTrickleData { material: "no such thing".into(), per_hour: 1.0 }];
+        world.surface = Some(surface);
+        manifest.scenes[0].objects.push(world);
+        ProjectStore::new(&root).save(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let report = DataTools::call("qf_project_data_check", &json!({}), Some(root.clone())).and_then(Result::ok).unwrap_or_default();
+        let warnings = report["warnings"].as_array().cloned().unwrap_or_default();
+        assert!(warnings.iter().any(|warning| warning.as_str().is_some_and(|words| words.contains("world") && words.contains("no such thing"))), "{report}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

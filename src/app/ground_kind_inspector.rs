@@ -6,7 +6,7 @@ use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
 use crate::core::ground::ObjectSurface;
-use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, GroundSeaData};
+use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, GroundSeaData, GroundTrickleData, LavaRindData, SeaBandKind};
 
 /// Draws a surface's own ground kind.
 pub(super) struct GroundKindFields;
@@ -27,6 +27,8 @@ impl GroundKindFields {
     pub(super) fn kind(fields: &mut Fields<'_>, surface: &mut ObjectSurface) {
         Self::materials(fields, &mut surface.own.materials);
         Self::ores(fields, &mut surface.own.ores);
+        Self::trickle(fields, &mut surface.own.trickle);
+        Self::lava_rind(fields, &mut surface.own.lava_rind);
         Self::bands(fields, &mut surface.recipe.layers.bands);
         Self::pools(fields, &mut surface.recipe.layers.pools);
         Self::drift(fields, &mut surface.recipe.layers.drift);
@@ -54,6 +56,8 @@ impl GroundKindFields {
             fields.custom("Flow spread", "Liquids and gases: cells sideways it may flow in one step", |ui| ui.add(DragValue::new(&mut material.spread)).changed());
             fields.ranged("Grip", "How well feet and hulls hold on it: 1 ordinary ground, 0.2 slick ice (walkers push and hulls brake that much less)", &mut material.feel.grip, 0.0..=1.5);
             fields.ranged("Light", "How far daylight, lamps and glows pass into it, times ordinary rock's: clear ice about 3", &mut material.feel.light, 1.0..=6.0);
+            fields.check("Hand only", "Lies in seams no rig can follow: rigs are never offered it, the scan marks it (hand only)", &mut material.take.hand_only);
+            fields.check("No rig", "Rigs are never offered it, but outposts may gather it (a world's signature)", &mut material.take.no_rig);
             Self::lifetime(fields, material);
             fields.custom("", "Remove this material (anything naming it then fails the project check)", |ui| Self::pressed(ui, "Remove material", || gone = Some(index)));
         }
@@ -90,6 +94,31 @@ impl GroundKindFields {
             ores.remove(index);
         }
         fields.custom("", "Another ore and the depths it lies at", |ui| Self::pressed(ui, "Add ore", || ores.push(GroundOreData::default())));
+    }
+
+    fn trickle(fields: &mut Fields<'_>, trickle: &mut Vec<GroundTrickleData>) {
+        let mut gone = None;
+        for (index, each) in trickle.iter_mut().enumerate() {
+            fields.text("Trickle", "A material an outpost on this world gathers by itself (never a hand-only one)", &mut each.material);
+            fields.ranged("Per hour", "Units an hour at depot tier 1; tier 2 doubles it, tier 3 triples it", &mut each.per_hour, 0.0..=20.0);
+            fields.custom("", "Remove this trickle", |ui| Self::pressed(ui, "Remove trickle", || gone = Some(index)));
+        }
+        if let Some(index) = gone {
+            trickle.remove(index);
+        }
+        fields.custom("", "A material outposts on this world gather by themselves", |ui| Self::pressed(ui, "Add trickle", || trickle.push(GroundTrickleData::default())));
+    }
+
+    fn lava_rind(fields: &mut Fields<'_>, rind: &mut Option<LavaRindData>) {
+        let mut on = rind.is_some();
+        fields.check("Lava rind", "A thin uneven coat of one material on the rock touching lava: pool walls and magma pockets' inner walls", &mut on);
+        if on != rind.is_some() {
+            *rind = on.then(LavaRindData::default);
+        }
+        let Some(rind) = rind else { return };
+        fields.text("Rind material", "One of this world's materials", &mut rind.material);
+        fields.ranged("Rind reach", "The most cells it runs into the rock; its thickness changes from patch to patch", &mut rind.reach, 1.0..=8.0);
+        fields.ranged("Rind cover", "The share of the lava's walls it coats, in patches, never a whole band", &mut rind.cover, 0.0..=1.0);
     }
 
     fn bands(fields: &mut Fields<'_>, bands: &mut Vec<GroundBandData>) {
@@ -159,7 +188,7 @@ impl GroundKindFields {
     fn pools(fields: &mut Fields<'_>, pools: &mut Vec<GroundPoolData>) {
         let mut gone = None;
         for (index, pool) in pools.iter_mut().enumerate() {
-            fields.text("Cave pool", "What fills pooled caves from this depth on (none listed: water, lava below Lava below)", &mut pool.material);
+            fields.text("Cave pool", "What fills pooled caves from this depth on (`empty`: left dry; none listed: water, lava below Lava below)", &mut pool.material);
             fields.ranged("Pool from", "From this share of the way from the ground line (0) to the core (1)", &mut pool.above_share, 0.0..=1.0);
             fields.custom("", "Remove this cave pool", |ui| Self::pressed(ui, "Remove cave pool", || gone = Some(index)));
         }
@@ -200,6 +229,8 @@ impl GroundKindFields {
             fields.ranged("Seabed ore from", "Where it starts, from the ground line (0) to the core (1)", &mut ore.from, 0.0..=1.0);
             fields.ranged("Seabed ore to", "Where it ends", &mut ore.to, 0.0..=1.0);
             fields.ranged("Seabed ore weight", "How much of it there is beside the other seabed ores at the same depth", &mut ore.weight, 0.0..=10.0);
+            let bands = [(None, "every band"), (Some(SeaBandKind::Shallows), "shallows"), (Some(SeaBandKind::Mid), "mid depths"), (Some(SeaBandKind::Deep), "deep floor"), (Some(SeaBandKind::Trench), "trench")];
+            fields.custom("Seabed band", "The only seabed band it lies under", |ui| Self::pick(ui, ("seabed band", index), &mut ore.band, &bands));
             fields.custom("", "Remove this seabed ore", |ui| Self::pressed(ui, "Remove seabed ore", || gone = Some(index)));
         }
         if let Some(index) = gone {

@@ -55,6 +55,14 @@ impl HeatFields {
         fields.ranged("Shatter", "Cells from the cavity within which ice shatters", &mut gas.shatter, 0.0..=16.0);
         fields.ranged("Ore bonus", "How much of the ice round a pocket turns to rich ore", &mut gas.ore_bonus, 0.0..=1.0);
         fields.ranged("Sound", "How loud its hiss and burst are", &mut gas.sound, 0.0..=1.0);
+        Self::rich(fields, "The material the ice round each pocket holds where the rarest ore would be (empty: that ore)", &mut gas.rich);
+    }
+
+    /// A pocket's rich shell material; empty writes none.
+    pub(super) fn rich(fields: &mut Fields<'_>, hint: &str, rich: &mut Option<String>) {
+        let mut name = rich.clone().unwrap_or_default();
+        fields.text("Rich shell", hint, &mut name);
+        *rich = (!name.trim().is_empty()).then_some(name);
     }
 
     fn melts(fields: &mut Fields<'_>, rules: &mut Vec<MeltRuleData>) {

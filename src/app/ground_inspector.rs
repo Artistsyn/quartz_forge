@@ -49,6 +49,7 @@ impl GroundFields {
         fields.ranged("Lava burn", "Hull a second taken by a body wholly in lava on this planet", &mut magma.burn, 0.0..=500.0);
         fields.ranged("Ore bonus", "How much of the rock round a pocket turns to rich, rare ore", &mut magma.ore_bonus, 0.0..=1.0);
         fields.ranged("Magma sound", "How loud a breach's rumble and a vent's hiss are (0 silent)", &mut magma.sound, 0.0..=1.0);
+        super::heat_inspector::HeatFields::rich(fields, "The material the rock round each pocket holds where the rarest ore would be (empty: that ore)", &mut magma.rich);
     }
 
     /// How a planet's ore deposits are drawn, each removable, and a row to add one.

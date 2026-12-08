@@ -9,7 +9,7 @@ use syn::punctuated::Punctuated;
 use syn::{Expr, Member, Token};
 
 use crate::core::ground::ObjectSurface;
-use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundFeelData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, GroundSeaData, RecipeLayersData};
+use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundFeelData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, GroundSeaData, GroundTrickleData, LavaRindData, RecipeLayersData, SeaBandKind};
 use crate::services::codegen_combat::CombatCodegen;
 use crate::services::codegen_motion::MotionCodegen;
 
@@ -26,11 +26,12 @@ impl GroundKindCodegen {
         (GroundRoleKind::Sand, "Sand"),
         (GroundRoleKind::Gravel, "Gravel"),
     ];
+    const SEA_BANDS: [(SeaBandKind, &'static str); 4] = [(SeaBandKind::Shallows, "Shallows"), (SeaBandKind::Mid, "Mid"), (SeaBandKind::Deep, "Deep"), (SeaBandKind::Trench, "Trench")];
     const PHASES: [(GroundPhaseKind, &'static str); 4] = [(GroundPhaseKind::Solid, "Solid"), (GroundPhaseKind::Powder, "Powder"), (GroundPhaseKind::Liquid, "Liquid"), (GroundPhaseKind::Gas, "Gas")];
 
     /// Whether the surface sets any ground of its own (and so is written with `generate_kind`).
     pub fn has_kind(surface: &ObjectSurface) -> bool {
-        !surface.own.materials.is_empty() || !surface.own.ores.is_empty() || surface.recipe.layers != RecipeLayersData::default()
+        !surface.own.materials.is_empty() || !surface.own.ores.is_empty() || !surface.own.trickle.is_empty() || surface.own.lava_rind.is_some() || surface.recipe.layers != RecipeLayersData::default()
     }
 
     /// `std::sync::Arc::new(quartz::surface::GroundKind { .. })` for the surface's own ground.
@@ -56,12 +57,18 @@ impl GroundKindCodegen {
                 floor_ores.join(", ")
             )
         });
+        let trickle: Vec<String> = surface.own.trickle.iter().map(|trickle| format!("quartz::base::Trickle {{ material: {}, per_hour: {:?} }}", Self::owned(&trickle.material), trickle.per_hour)).collect();
+        let rind = surface.own.lava_rind.as_ref().map_or_else(
+            || "None".to_owned(),
+            |rind| format!("Some(quartz::surface::LavaRind {{ material: {}, reach: {:?}, cover: {:?} }})", Self::owned(&rind.material), rind.reach, rind.cover),
+        );
         format!(
-            "std::sync::Arc::new(quartz::surface::GroundKind {{ materials: vec![{}], ores: vec![{}], bands: vec![{}], pools: vec![{}], drift: {drift}, sea: {sea} }})",
+            "std::sync::Arc::new(quartz::surface::GroundKind {{ materials: vec![{}], ores: vec![{}], bands: vec![{}], pools: vec![{}], drift: {drift}, sea: {sea}, trickle: vec![{}], lava_rind: {rind} }})",
             materials.join(", "),
             ores.join(", "),
             bands.join(", "),
-            pools.join(", ")
+            pools.join(", "),
+            trickle.join(", ")
         )
     }
 
@@ -87,7 +94,7 @@ impl GroundKindCodegen {
             let _ = write!(made, ".with_light({:?})", feel.light);
         }
         let role = material.role.and_then(|role| Self::ROLES.iter().find(|(kind, _)| *kind == role)).map_or_else(|| "None".to_owned(), |(_, name)| format!("Some(quartz::surface::GroundRole::{name})"));
-        format!("quartz::surface::GroundMaterial {{ material: {made}, role: {role}, decays_into: {} }}", Self::owned(&material.decays_into))
+        format!("quartz::surface::GroundMaterial {{ material: {made}, role: {role}, decays_into: {}, hand_only: {}, no_rig: {} }}", Self::owned(&material.decays_into), material.take.hand_only, material.take.no_rig)
     }
 
     fn band_expr(band: &GroundBandData) -> String {
@@ -127,6 +134,8 @@ impl GroundKindCodegen {
                 "pools" => surface.recipe.layers.pools = items.iter().filter_map(Self::read_pool).collect(),
                 "drift" => surface.recipe.layers.drift = Self::some(&field.expr).and_then(Self::read_drift),
                 "sea" => surface.recipe.layers.sea = Self::some(&field.expr).and_then(Self::read_sea),
+                "trickle" => surface.own.trickle = items.iter().filter_map(Self::read_trickle).collect(),
+                "lava_rind" => surface.own.lava_rind = Self::some(&field.expr).and_then(Self::read_rind),
                 _ => {}
             }
         }
@@ -140,6 +149,8 @@ impl GroundKindCodegen {
                 "material" => Self::read_made(&field.expr, &mut material)?,
                 "role" => material.role = Self::some(&field.expr).and_then(|role| Self::ROLES.iter().find(|(_, name)| *name == Self::last_segment(role))).map(|(kind, _)| *kind),
                 "decays_into" => material.decays_into = Self::text(&field.expr).unwrap_or_default(),
+                "hand_only" => material.take.hand_only = matches!(&field.expr, Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(on), .. }) if on.value),
+                "no_rig" => material.take.no_rig = matches!(&field.expr, Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(on), .. }) if on.value),
                 _ => {}
             }
         }
@@ -170,6 +181,33 @@ impl GroundKindCodegen {
         Some(())
     }
 
+    fn read_rind(expr: &Expr) -> Option<LavaRindData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut rind = LavaRindData::default();
+        for field in &literal.fields {
+            match Self::field_name(&field.member).as_str() {
+                "material" => rind.material = Self::text(&field.expr)?,
+                "reach" => rind.reach = MotionCodegen::number(&field.expr)?,
+                "cover" => rind.cover = MotionCodegen::number(&field.expr)?,
+                _ => {}
+            }
+        }
+        Some(rind)
+    }
+
+    fn read_trickle(expr: &Expr) -> Option<GroundTrickleData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut trickle = GroundTrickleData::default();
+        for field in &literal.fields {
+            match Self::field_name(&field.member).as_str() {
+                "material" => trickle.material = Self::text(&field.expr)?,
+                "per_hour" => trickle.per_hour = MotionCodegen::number(&field.expr)?,
+                _ => {}
+            }
+        }
+        Some(trickle)
+    }
+
     fn read_ore(expr: &Expr) -> Option<GroundOreData> {
         let Expr::Struct(literal) = expr else { return None };
         let mut ore = GroundOreData::default();
@@ -178,6 +216,7 @@ impl GroundKindCodegen {
                 "material" => ore.material = Self::text(&field.expr)?,
                 "depth" => [ore.from, ore.to] = Self::pair(&field.expr)?,
                 "weight" => ore.weight = MotionCodegen::number(&field.expr)?,
+                "sea_band" => ore.band = Self::some(&field.expr).and_then(|band| Self::SEA_BANDS.iter().find(|(_, name)| *name == Self::last_segment(band))).map(|(kind, _)| *kind),
                 _ => {}
             }
         }
@@ -253,7 +292,8 @@ impl GroundKindCodegen {
     }
 
     fn ore_expr(ore: &GroundOreData) -> String {
-        format!("quartz::surface::OreShare {{ material: {}, depth: ({:?}, {:?}), weight: {:?} }}", Self::owned(&ore.material), ore.from, ore.to, ore.weight)
+        let band = ore.band.and_then(|band| Self::SEA_BANDS.iter().find(|(kind, _)| *kind == band)).map_or_else(|| "None".to_owned(), |(_, name)| format!("Some(quartz::surface::SeaBand::{name})"));
+        format!("quartz::surface::OreShare {{ material: {}, depth: ({:?}, {:?}), weight: {:?}, sea_band: {band} }}", Self::owned(&ore.material), ore.from, ore.to, ore.weight)
     }
 
     fn read_sea(expr: &Expr) -> Option<GroundSeaData> {
@@ -349,6 +389,7 @@ impl GroundKindCodegen {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::core::ground_kind::GroundTakeData;
 
     /// The ice world of `quartz_project::ground_kind`'s test, every field set at least once.
     pub(crate) fn icy() -> ObjectSurface {
@@ -358,7 +399,11 @@ pub(crate) mod tests {
             GroundMaterialData { name: "blue ice".into(), role: Some(GroundRoleKind::DeepRock), density: 0.95, color: [80, 132, 186, 255], grade: 2, ..GroundMaterialData::default() },
             GroundMaterialData { name: "cold vapour".into(), phase: GroundPhaseKind::Gas, density: 0.08, color: [226, 236, 248, 190], spread: 4, lifetime: Some([40, 120]), decays_into: "steam".into(), ..GroundMaterialData::default() },
         ];
-        surface.own.ores = vec![GroundOreData { material: "crystal".into(), from: 0.62, to: 1.0, weight: 3.0 }];
+        surface.own.ores = vec![GroundOreData { material: "crystal".into(), from: 0.62, to: 1.0, weight: 3.0, band: None }];
+        surface.own.materials.push(GroundMaterialData { name: "frostbloom".into(), color: [200, 230, 255, 255], grade: 2, take: GroundTakeData { hand_only: true, no_rig: false }, ..GroundMaterialData::default() });
+        surface.own.trickle = vec![GroundTrickleData { material: "rime gas".into(), per_hour: 1.5 }];
+        surface.own.materials.push(GroundMaterialData { name: "ember glass".into(), color: [255, 120, 40, 255], take: GroundTakeData { hand_only: false, no_rig: true }, ..GroundMaterialData::default() });
+        surface.own.lava_rind = Some(LavaRindData { material: "ember glass".into(), reach: 2.5, cover: 0.55 });
         let lens = BandPocketData { material: "water".into(), above: 0.82, scale: 9.0, from: 0.18, to: 0.34 };
         surface.recipe.layers = RecipeLayersData {
             bands: vec![
@@ -375,7 +420,7 @@ pub(crate) mod tests {
     #[test]
     fn a_sea_worlds_kind_is_written_and_read_back_unchanged() {
         let mut sea = ObjectSurface::default();
-        sea.recipe.layers.sea = Some(GroundSeaData { cover: [0.88, 0.96], continents: [3.0, 6.0], shallows: 12.0, mid: 40.0, deep: 120.0, reach: 600.0, floor_ores: vec![GroundOreData { material: "copper ore".into(), from: 0.0, to: 0.3, weight: 2.0 }] });
+        sea.recipe.layers.sea = Some(GroundSeaData { cover: [0.88, 0.96], continents: [3.0, 6.0], shallows: 12.0, mid: 40.0, deep: 120.0, reach: 600.0, floor_ores: vec![GroundOreData { material: "copper ore".into(), from: 0.0, to: 0.3, weight: 2.0, band: None }, GroundOreData { material: "crystal".into(), to: 0.3, band: Some(SeaBandKind::Shallows), ..GroundOreData::default() }] });
         let written = GroundKindCodegen::kind_expr(&sea);
         let mut read = ObjectSurface::default();
         GroundKindCodegen::read_kind(&syn::parse_str::<Expr>(&written).unwrap(), &mut read);

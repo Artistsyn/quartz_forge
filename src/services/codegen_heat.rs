@@ -96,9 +96,20 @@ impl HeatCodegen {
     pub fn gas_expr(gas: &GasPocketsData) -> String {
         let names = &gas.materials;
         format!(
-            "quartz::surface::GasPockets {{ count: {}, depth: ({:?}, {:?}), size: ({:?}, {:?}), materials: quartz::surface::GasMaterials {{ fill: String::from({:?}), burst: String::from({:?}), shards: String::from({:?}), walls: String::from({:?}) }}, warning: {:?}, push: {:?}, hurt: {:?}, shatter: {:?}, ore_bonus: {:?}, sound: {:?} }}",
-            gas.count, gas.depth[0], gas.depth[1], gas.size[0], gas.size[1], names.fill, names.burst, names.shards, names.walls, gas.warning, gas.push, gas.hurt, gas.shatter, gas.ore_bonus, gas.sound
+            "quartz::surface::GasPockets {{ count: {}, depth: ({:?}, {:?}), size: ({:?}, {:?}), materials: quartz::surface::GasMaterials {{ fill: String::from({:?}), burst: String::from({:?}), shards: String::from({:?}), walls: String::from({:?}) }}, warning: {:?}, push: {:?}, hurt: {:?}, shatter: {:?}, ore_bonus: {:?}, sound: {:?}, rich: {} }}",
+            gas.count, gas.depth[0], gas.depth[1], gas.size[0], gas.size[1], names.fill, names.burst, names.shards, names.walls, gas.warning, gas.push, gas.hurt, gas.shatter, gas.ore_bonus, gas.sound, Self::rich_expr(gas.rich.as_deref())
         )
+    }
+
+    /// A pocket's rich shell material as written: `None` or `Some(String::from(..))`.
+    pub(crate) fn rich_expr(rich: Option<&str>) -> String {
+        rich.map_or_else(|| "None".to_owned(), |name| format!("Some(String::from({name:?}))"))
+    }
+
+    /// The rich shell material a generated `rich: ..` field names.
+    pub(crate) fn read_rich(expr: &Expr) -> Option<String> {
+        let Expr::Call(call) = expr else { return None };
+        call.args.first().and_then(GroundKindCodegen::text)
     }
 
     /// The gas pockets a generated `GasPockets { .. }` literal describes.
@@ -118,6 +129,7 @@ impl HeatCodegen {
                 "shatter" => gas.shatter = number.unwrap_or(gas.shatter),
                 "ore_bonus" => gas.ore_bonus = number.unwrap_or(gas.ore_bonus),
                 "sound" => gas.sound = number.unwrap_or(gas.sound),
+                "rich" => gas.rich = Self::read_rich(&field.expr),
                 _ => {}
             }
         }
