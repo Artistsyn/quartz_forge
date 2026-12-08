@@ -6,6 +6,7 @@
 use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
+use crate::core::great_beast::ObjectGreatBeast;
 use crate::core::haunted_vessel::{ObjectHauntedVessel, ObjectVesselGrant};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 
@@ -24,6 +25,14 @@ impl HauntedVesselFields {
         }
         let Some(vessel) = &mut blueprint.haunted_vessel else { return changed };
         changed |= Self::wreck(ui, vessel);
+        if let Some(plan) = &blueprint.great_beast {
+            Fields::grid(ui, "object_haunted_vessel_reach", |fields| {
+                fields.label("Grants reach", "A grant naming a tag lays those pieces as breakable modules; one naming a piece keeps it in the hull");
+                for line in Self::grant_reach(vessel, plan) {
+                    fields.label(&line, "");
+                }
+            });
+        }
         ui.separator();
         changed |= Self::rules(ui, vessel);
         if blueprint.great_beast.is_none() {
@@ -48,7 +57,7 @@ impl HauntedVesselFields {
                 fields.custom("Seed", "The wreck's seed", |ui| ui.add(DragValue::new(seed)).changed());
             }
             let mut grants = Self::grants_text(&vessel.grants);
-            fields.text("Grants", "module tag=attack, comma separated: a kit module piece tagged with the module gives that library attack", &mut grants);
+            fields.text("Grants", "module tag or piece name=attack, comma separated: a piece tagged with the module is a breakable module giving that library attack; a piece named by it (a bow, a stern, a tower) stays in the hull and gives it", &mut grants);
             vessel.grants = Self::grants_read(&grants);
         })
     }
@@ -83,6 +92,27 @@ impl HauntedVesselFields {
         grants.iter().map(|grant| format!("{}={}", grant.module, grant.attack)).collect::<Vec<_>>().join(", ")
     }
 
+    /// What each grant reaches in the kit: pieces tagged with it (breakable modules), a piece it
+    /// names (kept in the hull, unless a tag grant makes it a module), or nothing.
+    fn grant_reach(vessel: &ObjectHauntedVessel, plan: &ObjectGreatBeast) -> Vec<String> {
+        let is_module = |tags: &[String]| vessel.grants.iter().any(|grant| tags.contains(&grant.module));
+        vessel
+            .grants
+            .iter()
+            .map(|grant| {
+                let tagged = plan.pieces.iter().filter(|piece| piece.tags.contains(&grant.module)).count();
+                let named = plan.pieces.iter().find(|piece| piece.name == grant.module);
+                let reach = match named {
+                    _ if tagged > 0 => format!("module ({tagged} pieces)"),
+                    Some(piece) if is_module(&piece.tags) => "module (by its tag)".to_owned(),
+                    Some(_) => "hull piece".to_owned(),
+                    None => "no kit piece".to_owned(),
+                };
+                format!("{}={}: {reach}", grant.module, grant.attack)
+            })
+            .collect()
+    }
+
     fn grants_read(written: &str) -> Vec<ObjectVesselGrant> {
         Self::names(written)
             .iter()
@@ -113,5 +143,20 @@ mod tests {
         let text = HauntedVesselFields::grants_text(&vessel.grants);
         assert_eq!(HauntedVesselFields::grants_read(&text), vessel.grants);
         assert_eq!(HauntedVesselFields::grants_read(" cargo = ghost_chains, nonsense, "), vec![ObjectVesselGrant { module: "cargo".into(), attack: "ghost_chains".into() }]);
+    }
+
+    /// USER 12-07 (h2): the inspector says which grants lay breakable modules and which keep a
+    /// named piece (a bow) in the hull, and which reach no kit piece at all.
+    #[test]
+    fn the_section_says_what_each_grant_reaches_a_module_a_hull_piece_or_nothing() {
+        use crate::core::great_beast::ObjectBeastPiece;
+        let piece = |name: &str, tags: &[&str]| ObjectBeastPiece { name: name.into(), tags: tags.iter().map(|tag| (*tag).to_owned()).collect(), ..ObjectBeastPiece::default() };
+        let plan = ObjectGreatBeast { pieces: vec![piece("gun_a", &["gun"]), piece("gun_b", &["gun"]), piece("bow_ram", &[]), piece("reactor_b", &["reactor"])], ..ObjectGreatBeast::default() };
+        let grant = |module: &str, attack: &str| ObjectVesselGrant { module: module.into(), attack: attack.into() };
+        let vessel = ObjectHauntedVessel { grants: vec![grant("gun", "possessed_bolts"), grant("bow_ram", "ghost_ram"), grant("reactor", "wail"), grant("reactor_b", "double_pulse"), grant("cargo", "ghost_chains")], ..ObjectHauntedVessel::default() };
+        assert_eq!(
+            HauntedVesselFields::grant_reach(&vessel, &plan),
+            ["gun=possessed_bolts: module (2 pieces)", "bow_ram=ghost_ram: hull piece", "reactor=wail: module (1 pieces)", "reactor_b=double_pulse: module (by its tag)", "cargo=ghost_chains: no kit piece"]
+        );
     }
 }

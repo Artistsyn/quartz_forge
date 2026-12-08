@@ -93,6 +93,20 @@ mod tests {
         assert_eq!(read_line(&line), Some(kite()));
     }
 
+    /// USER 12-07 (f)-(l): a ghost ship's six new move kinds are written and read back unchanged.
+    #[test]
+    fn a_ghost_ships_new_move_kinds_are_written_and_read_back_unchanged() {
+        let kinds = ["Broadside", "Pull", "Mines", "Blink", "Mark", "Pulse"];
+        let mut plan = kite();
+        plan.fight.brain.attacks = kinds.iter().map(|kind| serde_json::from_str(&format!(r#"{{ "name": "{}", "kind": "{kind}", "tell": 1.6, "reach": 600, "area": 300 }}"#, kind.to_lowercase())).unwrap_or_else(|error| panic!("{kind}: {error}"))).collect();
+        let mut body = QuartzObjectBlueprint::new("kite".into(), "kite".into());
+        body.great_beast = Some(plan.clone());
+        let read = read_line(&GreatBeastCodegen::object_lines(&body)).expect("read back");
+        assert_eq!(read, plan);
+        let written: Vec<String> = read.fight.brain.attacks.iter().map(|attack| format!("{:?}", attack.kind)).collect();
+        assert_eq!(written, kinds, "every new kind survives");
+    }
+
     #[test]
     fn a_great_beast_survives_the_whole_scene_round_trip_and_leaks_no_raw_code() {
         use crate::core::project::EditorProjectState;
