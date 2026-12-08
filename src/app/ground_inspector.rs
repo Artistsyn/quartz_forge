@@ -297,6 +297,7 @@ impl GroundFields {
             fields.ranged("Grip", "The share of sideways speed kept each tick on the ground", &mut body.grip, 0.0..=1.0);
             fields.ranged("Safe landing", "The landing speed it takes unhurt, units per second", &mut body.safe_landing, 0.0..=2000.0);
             fields.ranged("Crash damage", "Hull damage per unit per second above that", &mut body.crash_damage, 0.0..=10.0);
+            fields.ranged("Hover", "World units it hovers over liquid, never touching it (a ship over a sea); 0 sinks in it", &mut body.hover, 0.0..=400.0);
         })
     }
 
@@ -316,6 +317,7 @@ impl GroundFields {
             fields.ranged("Jet fuel", "Seconds of jet a full tank holds", &mut walker.jet_fuel, 0.0..=30.0);
             fields.ranged("Jet refill", "Seconds of fuel regained per second on the ground", &mut walker.jet_refill, 0.0..=30.0);
             fields.ranged("Ceiling", "The most it rises over its planet's ground; jets cut out there so it never drifts into space; 0 for none", &mut walker.ceiling, 0.0..=10000.0);
+            fields.ranged("Dive depth", "The deepest it goes under a liquid's surface; the water holds it up there; 0 for none", &mut walker.dive_depth, 0.0..=10000.0);
             TractorFields::names(fields, "Jet keys", "Key names that fire the jets, separated by commas; empty is W, up and space", &mut walker.jet_keys);
             let mut has_moves = walker.moves.is_some();
             fields.check("Dash and boost", "A quick dash to either side and a jet boost, on the keys and touch buttons a ship strafes and boosts on (their glyphs change while it is driven)", &mut has_moves);

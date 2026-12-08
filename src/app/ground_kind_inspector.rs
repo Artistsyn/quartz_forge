@@ -6,7 +6,7 @@ use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
 use crate::core::ground::ObjectSurface;
-use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind};
+use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, GroundSeaData};
 
 /// Draws a surface's own ground kind.
 pub(super) struct GroundKindFields;
@@ -30,6 +30,7 @@ impl GroundKindFields {
         Self::bands(fields, &mut surface.recipe.layers.bands);
         Self::pools(fields, &mut surface.recipe.layers.pools);
         Self::drift(fields, &mut surface.recipe.layers.drift);
+        Self::sea(fields, &mut surface.recipe.layers.sea);
     }
 
     fn materials(fields: &mut Fields<'_>, materials: &mut Vec<GroundMaterialData>) {
@@ -178,6 +179,33 @@ impl GroundKindFields {
         fields.ranged("Wind", "Its sign is the way it blows: positive the way the planet's angle grows", &mut drift.wind, -1.0..=1.0);
         fields.pair_of("Drift depth", "Cells of the top band facing the wind, and at most on a lee slope", &mut drift.depth, 0.1);
         fields.ranged("Drift reach", "Cells down a lee slope over which it deepens", &mut drift.reach, 1.0..=400.0);
+    }
+
+    fn sea(fields: &mut Fields<'_>, sea: &mut Option<GroundSeaData>) {
+        let mut wet = sea.is_some();
+        fields.check("Seas", "Continents and islands above a level sea, its floor falling through shallows and mid depths to a deep floor and one trench", &mut wet);
+        if wet != sea.is_some() {
+            *sea = wet.then(GroundSeaData::default);
+        }
+        let Some(sea) = sea else { return };
+        fields.pair_of("Sea cover", "The share of the ground under water, rolled between these for each world", &mut sea.cover, 0.01);
+        fields.pair_of("Land masses", "Continents round the planet, rolled between these for each world", &mut sea.continents, 0.1);
+        fields.ranged("Shallows", "Cells below sea level where the shallows end", &mut sea.shallows, 1.0..=200.0);
+        fields.ranged("Mid depth", "Cells below sea level where the mid depths end", &mut sea.mid, 2.0..=400.0);
+        fields.ranged("Deep floor", "Cells below sea level of the deep floor (the trench goes further)", &mut sea.deep, 3.0..=600.0);
+        fields.ranged("Sea reach", "Cells from the shore out to the deep floor", &mut sea.reach, 10.0..=3000.0);
+        let mut gone = None;
+        for (index, ore) in sea.floor_ores.iter_mut().enumerate() {
+            fields.text("Seabed ore", "An ore the ground under the sea holds instead of the land's, in clumps all over the seabed", &mut ore.material);
+            fields.ranged("Seabed ore from", "Where it starts, from the ground line (0) to the core (1)", &mut ore.from, 0.0..=1.0);
+            fields.ranged("Seabed ore to", "Where it ends", &mut ore.to, 0.0..=1.0);
+            fields.ranged("Seabed ore weight", "How much of it there is beside the other seabed ores at the same depth", &mut ore.weight, 0.0..=10.0);
+            fields.custom("", "Remove this seabed ore", |ui| Self::pressed(ui, "Remove seabed ore", || gone = Some(index)));
+        }
+        if let Some(index) = gone {
+            sea.floor_ores.remove(index);
+        }
+        fields.custom("", "An ore under the sea instead of the land's (none: the land's)", |ui| Self::pressed(ui, "Add seabed ore", || sea.floor_ores.push(GroundOreData::default())));
     }
 
     fn pick<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: (&str, usize), value: &mut T, options: &[(T, &str)]) -> bool {

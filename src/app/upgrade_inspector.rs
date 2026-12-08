@@ -9,7 +9,7 @@ use crate::core::upgrade::{ObjectOffer, UpgradeKind};
 pub(super) struct OfferFields;
 
 impl OfferFields {
-    const KINDS: [(UpgradeKind, &'static str); 19] = [
+    const KINDS: [(UpgradeKind, &'static str); 20] = [
         (UpgradeKind::HoldRoom, "Hold room"),
         (UpgradeKind::Hull, "Hull"),
         (UpgradeKind::Shield, "Shield"),
@@ -29,6 +29,7 @@ impl OfferFields {
         (UpgradeKind::ShipyardHire, "Shipyard hire (opens the ship builder; amount is the tier)"),
         (UpgradeKind::Theme, "Ship theme (the player's for good; amount is its place in the shipyard's list, 0 first)"),
         (UpgradeKind::Constructor, "Construction module (fits it, to build bases; amount unused)"),
+        (UpgradeKind::DiveDepth, "Pressure hull (the mech dives this much deeper, world units)"),
     ];
 
     /// The list, with a way to add and remove offers. True when anything changed.

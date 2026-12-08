@@ -9,7 +9,7 @@ use syn::punctuated::Punctuated;
 use syn::{Expr, Member, Token};
 
 use crate::core::ground::ObjectSurface;
-use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundFeelData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, RecipeLayersData};
+use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundFeelData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, GroundSeaData, RecipeLayersData};
 use crate::services::codegen_combat::CombatCodegen;
 use crate::services::codegen_motion::MotionCodegen;
 
@@ -36,13 +36,28 @@ impl GroundKindCodegen {
     /// `std::sync::Arc::new(quartz::surface::GroundKind { .. })` for the surface's own ground.
     pub fn kind_expr(surface: &ObjectSurface) -> String {
         let materials: Vec<String> = surface.own.materials.iter().map(Self::material_expr).collect();
-        let ores: Vec<String> = surface.own.ores.iter().map(|ore| format!("quartz::surface::OreShare {{ material: {}, depth: ({:?}, {:?}), weight: {:?} }}", Self::owned(&ore.material), ore.from, ore.to, ore.weight)).collect();
+        let ores: Vec<String> = surface.own.ores.iter().map(Self::ore_expr).collect();
         let layers = &surface.recipe.layers;
         let bands: Vec<String> = layers.bands.iter().map(Self::band_expr).collect();
         let pools: Vec<String> = layers.pools.iter().map(|pool| format!("({:?}, {})", pool.above_share, Self::owned(&pool.material))).collect();
         let drift = layers.drift.map_or_else(|| "None".to_owned(), |drift| format!("Some(quartz::surface::GroundDrift {{ wind: {:?}, depth: ({:?}, {:?}), reach: {:?} }})", drift.wind, drift.depth[0], drift.depth[1], drift.reach));
+        let sea = layers.sea.as_ref().map_or_else(|| "None".to_owned(), |sea| {
+            let floor_ores: Vec<String> = sea.floor_ores.iter().map(Self::ore_expr).collect();
+            format!(
+                "Some(quartz::surface::SeaPlan {{ cover: ({:?}, {:?}), continents: ({:?}, {:?}), depths: quartz::surface::SeaDepths {{ shallows: {:?}, mid: {:?}, deep: {:?} }}, reach: {:?}, floor_ores: vec![{}] }})",
+                sea.cover[0],
+                sea.cover[1],
+                sea.continents[0],
+                sea.continents[1],
+                sea.shallows,
+                sea.mid,
+                sea.deep,
+                sea.reach,
+                floor_ores.join(", ")
+            )
+        });
         format!(
-            "std::sync::Arc::new(quartz::surface::GroundKind {{ materials: vec![{}], ores: vec![{}], bands: vec![{}], pools: vec![{}], drift: {drift} }})",
+            "std::sync::Arc::new(quartz::surface::GroundKind {{ materials: vec![{}], ores: vec![{}], bands: vec![{}], pools: vec![{}], drift: {drift}, sea: {sea} }})",
             materials.join(", "),
             ores.join(", "),
             bands.join(", "),
@@ -111,6 +126,7 @@ impl GroundKindCodegen {
                 "bands" => surface.recipe.layers.bands = items.iter().filter_map(Self::read_band).collect(),
                 "pools" => surface.recipe.layers.pools = items.iter().filter_map(Self::read_pool).collect(),
                 "drift" => surface.recipe.layers.drift = Self::some(&field.expr).and_then(Self::read_drift),
+                "sea" => surface.recipe.layers.sea = Self::some(&field.expr).and_then(Self::read_sea),
                 _ => {}
             }
         }
@@ -236,6 +252,41 @@ impl GroundKindCodegen {
         Some(drift)
     }
 
+    fn ore_expr(ore: &GroundOreData) -> String {
+        format!("quartz::surface::OreShare {{ material: {}, depth: ({:?}, {:?}), weight: {:?} }}", Self::owned(&ore.material), ore.from, ore.to, ore.weight)
+    }
+
+    fn read_sea(expr: &Expr) -> Option<GroundSeaData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut sea = GroundSeaData::default();
+        for field in &literal.fields {
+            match Self::field_name(&field.member).as_str() {
+                "cover" => sea.cover = Self::pair(&field.expr)?,
+                "continents" => sea.continents = Self::pair(&field.expr)?,
+                "depths" => [sea.shallows, sea.mid, sea.deep] = Self::read_depths(&field.expr)?,
+                "reach" => sea.reach = MotionCodegen::number(&field.expr)?,
+                "floor_ores" => sea.floor_ores = Self::items(&field.expr).iter().filter_map(Self::read_ore).collect(),
+                _ => {}
+            }
+        }
+        Some(sea)
+    }
+
+    fn read_depths(expr: &Expr) -> Option<[f32; 3]> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut depths = [0.0; 3];
+        for field in &literal.fields {
+            let slot = match Self::field_name(&field.member).as_str() {
+                "shallows" => 0,
+                "mid" => 1,
+                "deep" => 2,
+                _ => continue,
+            };
+            depths[slot] = MotionCodegen::number(&field.expr)?;
+        }
+        Some(depths)
+    }
+
     /// The entries of a generated `vec` macro list.
     pub(crate) fn items(expr: &Expr) -> Vec<Expr> {
         let Expr::Macro(list) = expr else { return Vec::new() };
@@ -316,8 +367,19 @@ pub(crate) mod tests {
             ],
             pools: vec![GroundPoolData { above_share: 0.0, material: "packed snow".into() }, GroundPoolData { above_share: 0.88, material: "lava".into() }],
             drift: Some(GroundDriftData { wind: -1.0, depth: [2.0, 9.0], reach: 60.0 }),
+            sea: None,
         };
         surface
+    }
+
+    #[test]
+    fn a_sea_worlds_kind_is_written_and_read_back_unchanged() {
+        let mut sea = ObjectSurface::default();
+        sea.recipe.layers.sea = Some(GroundSeaData { cover: [0.88, 0.96], continents: [3.0, 6.0], shallows: 12.0, mid: 40.0, deep: 120.0, reach: 600.0, floor_ores: vec![GroundOreData { material: "copper ore".into(), from: 0.0, to: 0.3, weight: 2.0 }] });
+        let written = GroundKindCodegen::kind_expr(&sea);
+        let mut read = ObjectSurface::default();
+        GroundKindCodegen::read_kind(&syn::parse_str::<Expr>(&written).unwrap(), &mut read);
+        assert_eq!(read.recipe.layers, sea.recipe.layers, "{written}");
     }
 
     #[test]

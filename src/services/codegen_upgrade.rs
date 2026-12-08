@@ -12,7 +12,7 @@ use crate::services::codegen_motion::MotionCodegen;
 pub struct UpgradeCodegen;
 
 impl UpgradeCodegen {
-    const KINDS: [(UpgradeKind, &'static str); 19] = [
+    const KINDS: [(UpgradeKind, &'static str); 20] = [
         (UpgradeKind::HoldRoom, "HoldRoom"),
         (UpgradeKind::Hull, "Hull"),
         (UpgradeKind::Shield, "Shield"),
@@ -32,6 +32,7 @@ impl UpgradeCodegen {
         (UpgradeKind::ShipyardHire, "ShipyardHire"),
         (UpgradeKind::Theme, "Theme"),
         (UpgradeKind::Constructor, "Constructor"),
+        (UpgradeKind::DiveDepth, "DiveDepth"),
     ];
 
     /// The `with_offers` call listing them, or nothing when there are none.

@@ -278,8 +278,9 @@ impl GroundCodegen {
 
     fn sand_body_expr(body: &ObjectSandBody, blueprint: &QuartzObjectBlueprint) -> String {
         let [width, height] = body.size.unwrap_or([blueprint.w, blueprint.h]);
+        let hover = if body.hover > 0.0 { format!(".with_hover({:?})", body.hover) } else { String::new() };
         format!(
-            "quartz::surface::SandBody::new(({width:?}, {height:?})).with_step_up({:?}).with_grip({:?}).with_landing({:?}, {:?})",
+            "quartz::surface::SandBody::new(({width:?}, {height:?})).with_step_up({:?}).with_grip({:?}).with_landing({:?}, {:?}){hover}",
             body.step_up, body.grip, body.safe_landing, body.crash_damage
         )
     }
@@ -289,8 +290,8 @@ impl GroundCodegen {
         let jet_keys = if walker.jet_keys.is_empty() { String::new() } else { format!(".with_jet_keys({})", Self::key_list(&walker.jet_keys)) };
         let moves = walker.moves.as_ref().map_or_else(String::new, |moves| format!(".with_moves({})", Self::walker_moves_expr(moves)));
         format!(
-            "quartz::walker::Walker::new(quartz::walker::WalkerSpec {{ speed: {:?}, accel: {:?}, air_control: {:?}, jet: {:?}, jet_fuel: {:?}, jet_refill: {:?}, ceiling: {:?} }}){jet_keys}{moves}{logic}",
-            walker.speed, walker.accel, walker.air_control, walker.jet, walker.jet_fuel, walker.jet_refill, walker.ceiling
+            "quartz::walker::Walker::new(quartz::walker::WalkerSpec {{ speed: {:?}, accel: {:?}, air_control: {:?}, jet: {:?}, jet_fuel: {:?}, jet_refill: {:?}, ceiling: {:?}, dive_depth: {:?} }}){jet_keys}{moves}{logic}",
+            walker.speed, walker.accel, walker.air_control, walker.jet, walker.jet_fuel, walker.jet_refill, walker.ceiling, walker.dive_depth
         )
     }
 
@@ -366,6 +367,7 @@ impl GroundCodegen {
                 ("with_step_up", [step]) => body.step_up = *step,
                 ("with_grip", [grip]) => body.grip = *grip,
                 ("with_landing", [safe, damage]) => (body.safe_landing, body.crash_damage) = (*safe, *damage),
+                ("with_hover", [hover]) => body.hover = *hover,
                 _ => {}
             }
         }
@@ -396,6 +398,7 @@ impl GroundCodegen {
                 "jet_fuel" => walker.jet_fuel = value,
                 "jet_refill" => walker.jet_refill = value,
                 "ceiling" => walker.ceiling = value,
+                "dive_depth" => walker.dive_depth = value,
                 _ => {}
             }
         }
@@ -684,9 +687,9 @@ mod tests {
         let _lent = ParticleCodegen::lend(&[ParticleEffectAsset::new("dust")]);
         let mut mech = QuartzObjectBlueprint::new("mech".into(), "mech".into());
         (mech.w, mech.h) = (64.0, 64.0);
-        let body = ObjectSandBody { size: Some([30.0, 56.0]), step_up: 6.0, grip: 0.7, safe_landing: 200.0, crash_damage: 0.3 };
+        let body = ObjectSandBody { size: Some([30.0, 56.0]), step_up: 6.0, grip: 0.7, safe_landing: 200.0, crash_damage: 0.3, hover: 40.0 };
         let moves = ObjectWalkerMoves { dash_left: vec!["a".into(), "q".into()], dash_distance: 70.0, dash_cooldown: 1.25, boost_push: 280.5, boost_fuel: 0.75, boost_height: 72.5, boost_time: 1.1, run_speed: 380.0, ..ObjectWalkerMoves::default() };
-        let walker = ObjectWalker { speed: 90.0, jet: 400.0, ceiling: 450.0, player: false, jet_keys: vec!["w".into()], moves: Some(moves), ..ObjectWalker::default() };
+        let walker = ObjectWalker { speed: 90.0, jet: 400.0, ceiling: 450.0, dive_depth: 120.0, player: false, jet_keys: vec!["w".into()], moves: Some(moves), ..ObjectWalker::default() };
         let drill = ObjectDrill { reach: 70.0, arm: [16.0, 8.0], aim: DrillAimKind::Target, trigger: DrillTriggerKind::Manual, effect: Some("dust".into()), ..ObjectDrill::default() };
         let carrier = ObjectCarrier { craft: "rover".into(), drop_offset: [40.0, -2.0], board_range: 70.0, mend_time: 45.0, deploy_zoom: Some(5.5) };
         let beacon = ObjectBeacon { color: [1, 2, 3, 4], size: 40.0, inset: 90.5, distance_unit: 2.0, hide_while_controlled: false };
