@@ -1,5 +1,5 @@
 //! A ship's rig bay and a rig template in the inspector: which template its rigs copy, kits
-//! aboard and the key; a rig's rate, yield, storage, reach and set-up time.
+//! aboard and the key; a rig's rate, yield, storage, reach, set-up time, claim look and field.
 
 use eframe::egui;
 
@@ -37,11 +37,21 @@ impl RigFields {
                 blueprint.mining_rig = has.then(ObjectMiningRig::default);
             }
             let Some(rig) = &mut blueprint.mining_rig else { return };
-            fields.ranged("Rate", "Ground cells of its deposit it takes a second", &mut rig.rate, 0.0..=1000.0);
+            fields.ranged("Rate", "Ground cells it takes a second, of every ore it works together", &mut rig.rate, 0.0..=1000.0);
             fields.ranged("Efficiency", "How many times what hand digging gives it makes of each cell", &mut rig.efficiency, 0.0..=100.0);
             fields.custom("Storage", "Cargo units it holds; full, it stops until emptied", |ui| ui.add(egui::DragValue::new(&mut rig.storage).range(0..=100_000)).changed());
             fields.ranged("Reach", "How close the ship comes to collect, world units", &mut rig.reach, 0.0..=5000.0);
-            fields.ranged("Set-up seconds", "How long it takes to find its deposit once set down", &mut rig.setup_seconds, 0.1..=120.0);
+            fields.ranged("Set-up seconds", "How long it takes to find its ore once set down or switched on", &mut rig.setup_seconds, 0.1..=120.0);
+            let [red, green, blue] = rig.claim_color;
+            let mut rgba = [red, green, blue, 255];
+            fields.color("Claim colour", &mut rgba);
+            rig.claim_color = [rgba[0], rgba[1], rgba[2]];
+            fields.ranged("Claim tint", "How strongly, at most, the claim colour lights a claimed ore cell (a screen blend)", &mut rig.claim_tint, 0.0..=1.0);
+            fields.custom("Claim motes", "Motes drifting over claimed ore in view at most", |ui| ui.add(egui::DragValue::new(&mut rig.claim_motes).range(0..=40)).changed());
+            fields.ranged("Claim field", "How bright the energy field's currents run over seen claimed ore in view (0: no field)", &mut rig.claim_field, 0.0..=1.0);
+            fields.ranged("Field edge", "How bright the field's edge round a claimed vein is", &mut rig.claim_edge, 0.0..=1.0);
+            fields.ranged("Field flow", "How fast the field's currents run toward the rig, cells a second", &mut rig.claim_flow, 0.0..=40.0);
+            fields.ranged("Field sparks", "Sparks a second leaving claimed ore in view for the rig (one leaves every cell it takes too)", &mut rig.claim_sparks, 0.0..=20.0);
         })
     }
 }

@@ -1,6 +1,8 @@
 //! Generated code for a ship's rig bay and a rig template (`<id>.rig_bay = ..`,
 //! `<id>.mining_rig = ..`) and the readers that import them back, so they survive the round trip.
 
+use std::fmt::Write as _;
+
 use syn::{Expr, ExprReference};
 
 use crate::core::quartz_domain::QuartzObjectBlueprint;
@@ -17,16 +19,32 @@ impl RigCodegen {
         let mut lines = String::new();
         if let Some(bay) = &blueprint.rig_bay {
             let keys = bay.keys.iter().map(|key| format!("{key:?}")).collect::<Vec<String>>().join(", ");
-            lines.push_str(&format!(
-                "    {}.rig_bay = Some(Box::new(quartz::rig::RigBay::new({:?}).with_kits({}).with_key_names(&[{keys}]).with_storage_bonus({})));\n",
+            let _ = writeln!(
+                lines,
+                "    {}.rig_bay = Some(Box::new(quartz::rig::RigBay::new({:?}).with_kits({}).with_key_names(&[{keys}]).with_storage_bonus({})));",
                 blueprint.id, bay.template, bay.kits, bay.storage_bonus
-            ));
+            );
         }
         if let Some(rig) = &blueprint.mining_rig {
-            lines.push_str(&format!(
-                "    {}.mining_rig = Some(Box::new(quartz::rig::MiningRig::new({:?}, {:?}, {}).with_reach({:?}).with_setup_seconds({:?})));\n",
-                blueprint.id, rig.rate, rig.efficiency, rig.storage, rig.reach, rig.setup_seconds
-            ));
+            let _ = writeln!(
+                lines,
+                "    {}.mining_rig = Some(Box::new(quartz::rig::MiningRig::new({:?}, {:?}, {}).with_reach({:?}).with_setup_seconds({:?}).with_claim_color({}, {}, {}).with_claim_tint({:?}).with_claim_motes({}).with_claim_field({:?}, {:?}).with_claim_flow({:?}).with_claim_sparks({:?})));",
+                blueprint.id,
+                rig.rate,
+                rig.efficiency,
+                rig.storage,
+                rig.reach,
+                rig.setup_seconds,
+                rig.claim_color[0],
+                rig.claim_color[1],
+                rig.claim_color[2],
+                rig.claim_tint,
+                rig.claim_motes,
+                rig.claim_field,
+                rig.claim_edge,
+                rig.claim_flow,
+                rig.claim_sparks
+            );
         }
         lines
     }
@@ -62,6 +80,17 @@ impl RigCodegen {
             match method.method.to_string().as_str() {
                 "with_reach" => rig.reach = number.unwrap_or(rig.reach),
                 "with_setup_seconds" => rig.setup_seconds = number.unwrap_or(rig.setup_seconds),
+                "with_claim_color" => rig.claim_color = Self::color(&method.args).unwrap_or(rig.claim_color),
+                "with_claim_tint" => rig.claim_tint = number.unwrap_or(rig.claim_tint),
+                "with_claim_motes" => rig.claim_motes = number.map_or(rig.claim_motes, Self::count),
+                "with_claim_field" => {
+                    let numbers: Vec<f32> = method.args.iter().filter_map(MotionCodegen::number).collect();
+                    if let [field, edge] = numbers.as_slice() {
+                        (rig.claim_field, rig.claim_edge) = (*field, *edge);
+                    }
+                }
+                "with_claim_flow" => rig.claim_flow = number.unwrap_or(rig.claim_flow),
+                "with_claim_sparks" => rig.claim_sparks = number.unwrap_or(rig.claim_sparks),
                 _ => {}
             }
         }
@@ -71,6 +100,13 @@ impl RigCodegen {
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a whole non-negative count")]
     fn count(number: f32) -> u32 {
         number.max(0.0) as u32
+    }
+
+    /// The colour in three whole-number arguments.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a colour channel, clamped to a byte")]
+    fn color(args: &syn::punctuated::Punctuated<Expr, syn::token::Comma>) -> Option<[u8; 3]> {
+        let channels: Vec<u8> = args.iter().filter_map(MotionCodegen::number).map(|channel| channel.clamp(0.0, 255.0) as u8).collect();
+        channels.try_into().ok()
     }
 
     /// The strings in `&["a", "b"]`.
@@ -95,7 +131,7 @@ mod tests {
         let mut ship = QuartzObjectBlueprint::new("ship".into(), "player".into());
         assert!(RigCodegen::object_lines(&ship).is_empty());
         let bay = ObjectRigBay { template: "mining_rig".into(), kits: 2, keys: vec!["j".into(), "k".into()], storage_bonus: 40 };
-        let rig = ObjectMiningRig { rate: 0.8, efficiency: 5.0, storage: 150, reach: 200.0, setup_seconds: 2.5 };
+        let rig = ObjectMiningRig { rate: 0.8, efficiency: 5.0, storage: 150, reach: 200.0, setup_seconds: 2.5, claim_color: [120, 220, 255], claim_tint: 0.45, claim_motes: 6, claim_field: 0.8, claim_edge: 0.25, claim_flow: 7.5, claim_sparks: 3.5 };
         ship.rig_bay = Some(bay.clone());
         ship.mining_rig = Some(rig.clone());
         let lines = RigCodegen::object_lines(&ship);
