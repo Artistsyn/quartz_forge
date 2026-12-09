@@ -120,8 +120,9 @@ impl GroundCodegen {
     /// The struct literal that makes `magma` (`quartz::surface::MagmaPockets`).
     fn magma_expr(magma: &MagmaPocketsData) -> String {
         format!(
-            "quartz::surface::MagmaPockets {{ count: {}, depth: ({:?}, {:?}), size: ({:?}, {:?}), volume: {:?}, rate: {:?}, warning: {:?}, burn: {:?}, ore_bonus: {:?}, sound: {:?}, rich: {} }}",
-            magma.count, magma.depth[0], magma.depth[1], magma.size[0], magma.size[1], magma.volume, magma.rate, magma.warning, magma.burn, magma.ore_bonus, magma.sound, HeatCodegen::rich_expr(magma.rich.as_deref())
+            "quartz::surface::MagmaPockets {{ count: {}, depth: ({:?}, {:?}), size: ({:?}, {:?}), volume: {:?}, rate: {:?}, warning: {:?}, burn: {:?}, ore_bonus: {:?}, sound: {:?}, rich: {}, finds: {} }}",
+            magma.count, magma.depth[0], magma.depth[1], magma.size[0], magma.size[1], magma.volume, magma.rate, magma.warning, magma.burn, magma.ore_bonus, magma.sound, HeatCodegen::rich_expr(magma.rich.as_deref()),
+            HeatCodegen::finds_expr(magma.finds.as_ref())
         )
     }
 
@@ -135,6 +136,7 @@ impl GroundCodegen {
                 "depth" => magma.depth = Self::pair(&field.expr).unwrap_or(magma.depth),
                 "size" => magma.size = Self::pair(&field.expr).unwrap_or(magma.size),
                 "rich" => magma.rich = HeatCodegen::read_rich(&field.expr),
+                "finds" => magma.finds = HeatCodegen::read_finds(&field.expr),
                 name => {
                     let Some(value) = MotionCodegen::number(&field.expr) else { continue };
                     match name {
@@ -351,8 +353,12 @@ impl GroundCodegen {
         });
         let [across, down] = drill.arm;
         format!(
-            "quartz::drill::Drill::new({:?}, {:?}, {:?}).with_rate({:?}).with_arm(({across:?}, {down:?})).with_aim(quartz::drill::DrillAim::{aim}).with_trigger(quartz::drill::DrillTrigger::{trigger}){effect}",
-            drill.reach, drill.radius, drill.power, drill.rate
+            "quartz::drill::Drill::new({:?}, {:?}, {:?}).with_rate({:?}).with_arm(({across:?}, {down:?})).with_aim(quartz::drill::DrillAim::{aim}).with_trigger(quartz::drill::DrillTrigger::{trigger}){effect}{}",
+            drill.reach,
+            drill.radius,
+            drill.power,
+            drill.rate,
+            crate::services::codegen_tools::ToolsCodegen::edge_expr(drill.edge.as_ref())
         )
     }
 
@@ -420,6 +426,7 @@ impl GroundCodegen {
                 "with_aim" => drill.aim = if first.is_some_and(|aim| Self::last_segment(aim) == "Target") { DrillAimKind::Target } else { DrillAimKind::Pointer },
                 "with_trigger" => (drill.trigger, drill.keys) = Self::read_trigger(first),
                 "with_effect" => drill.effect = first.and_then(|burst| Self::effect_of(burst)),
+                "with_edge" => drill.edge = first.and_then(crate::services::codegen_tools::ToolsCodegen::read_edge),
                 _ => {}
             }
         }
@@ -691,7 +698,8 @@ mod tests {
         let body = ObjectSandBody { size: Some([30.0, 56.0]), step_up: 6.0, grip: 0.7, safe_landing: 200.0, crash_damage: 0.3, hover: 40.0 };
         let moves = ObjectWalkerMoves { dash_left: vec!["a".into(), "q".into()], dash_distance: 70.0, dash_cooldown: 1.25, boost_push: 280.5, boost_fuel: 0.75, boost_height: 72.5, boost_time: 1.1, run_speed: 380.0, ..ObjectWalkerMoves::default() };
         let walker = ObjectWalker { speed: 90.0, jet: 400.0, ceiling: 450.0, dive_depth: 120.0, player: false, jet_keys: vec!["w".into()], moves: Some(moves), ..ObjectWalker::default() };
-        let drill = ObjectDrill { reach: 70.0, arm: [16.0, 8.0], aim: DrillAimKind::Target, trigger: DrillTriggerKind::Manual, effect: Some("dust".into()), ..ObjectDrill::default() };
+        let edge = crate::core::tools::DrillEdgeData { grade: 2, hurt: 4.5, knock: 60.0 };
+        let drill = ObjectDrill { reach: 70.0, arm: [16.0, 8.0], aim: DrillAimKind::Target, trigger: DrillTriggerKind::Manual, effect: Some("dust".into()), edge: Some(edge), ..ObjectDrill::default() };
         let carrier = ObjectCarrier { craft: "rover".into(), drop_offset: [40.0, -2.0], board_range: 70.0, mend_time: 45.0, deploy_zoom: Some(5.5) };
         let beacon = ObjectBeacon { color: [1, 2, 3, 4], size: 40.0, inset: 90.5, distance_unit: 2.0, hide_while_controlled: false };
         (mech.sand_body, mech.walker, mech.drill, mech.carrier, mech.beacon) = (Some(body.clone()), Some(walker.clone()), Some(drill.clone()), Some(carrier.clone()), Some(beacon.clone()));
@@ -719,15 +727,16 @@ mod tests {
         let sun = SurfaceSunData { direction: [-0.3, 1.0], color: [250, 200, 160, 255], intensity: 1.4, star: "sun".to_owned() };
         let flame = MeltRuleData { materials: vec!["packed snow".into(), "powder snow".into()], by: HeatSourceKind::Flame, reach: 18.0, rate: 0.25, into: "water".into(), keep: 0.4 };
         let lava = MeltRuleData { materials: vec!["glacier ice".into()], reach: 10.5, rate: 0.08, ..MeltRuleData::default() };
-        let thermal = SurfaceThermalData { melt: vec![flame, lava], freeze: vec![FreezeRuleData { still: [22.5, 38.0], rate: 0.125, ..FreezeRuleData::default() }], budget: 80 };
-        let surface = ObjectSurface { recipe: SurfaceRecipeData { seed: 123_456_789_012, radius: 2048.5, core: 300.0, hills: 12.5, ..SurfaceRecipeData::default() }, cell: 2.0, gravity: 90.0, layer: -10, sun: Some(sun), atmosphere: Some(420.5), fog: Some(240.0), darkness: Some(SurfaceDarknessData { rock_reach: 30.5, air_reach: 175.0, depth: 0.875, ice_tint: Some([18, 40, 78, 255]) }), own: crate::core::ground_kind::SurfaceKindData { glows: vec![GroundGlowData { material: "crystal".into(), glow: crate::core::glow::ObjectGlow { reach: 40.5, color: [120, 220, 240, 255], strength: 0.75, shimmer: false, pulse: 0.0, night: false } }, GroundGlowData { material: "lava".into(), glow: crate::core::glow::ObjectGlow { reach: 90.0, color: [255, 120, 40, 255], strength: 1.0, shimmer: false, pulse: 3.5, night: false } }], ..crate::core::ground_kind::SurfaceKindData::default() }, looks: SurfaceLooksData { ore_looks: vec![GroundOreLookData { material: "iron ore".into(), style: OreStyleKind::Veins, base: [150, 104, 92, 255], light: [214, 200, 196, 255], dark: [84, 46, 40, 255], density: 0.625, size: 3.5, rim: 0.5, glint: [226, 234, 248, 255], glint_rate: 0.75 }, GroundOreLookData { material: "crystal".into(), style: OreStyleKind::Shards, ..GroundOreLookData::default() }], ground_looks: vec![GroundLookData { material: "soil".into(), style: GroundStyleKind::Soil, edge: 0.375, detail: 0.75, scale: 3.5, deepen: 0.125, accent: [140, 110, 80, 255], rim: None, glint: None, glint_rate: 0.0 }, GroundLookData { material: "grass".into(), style: GroundStyleKind::Grass, ..GroundLookData::default() }, GroundLookData { material: "frost rock".into(), style: GroundStyleKind::Rock, rim: Some([230, 240, 250, 255]), ..GroundLookData::default() }, GroundLookData { material: "glacier ice".into(), style: GroundStyleKind::Ice, glint: Some([236, 250, 255, 255]), glint_rate: 0.375, ..GroundLookData::default() }, GroundLookData { material: "packed snow".into(), style: GroundStyleKind::Snow, ..GroundLookData::default() }], liquid_looks: vec![GroundLiquidLookData { clarity: 12.5, ripple: [3.25, 9.0], shallow: [80, 170, 230, 255], ..GroundLiquidLookData::water() }, GroundLiquidLookData { foam_amount: 0.375, shimmer: 0.875, crack: [255, 150, 30, 255], ..GroundLiquidLookData::lava() }] }, heat: SurfaceHeatData { magma: Some(MagmaPocketsData { count: 7, depth: [0.25, 0.7], size: [12.5, 30.0], volume: 2.5, rate: 410.0, warning: 1.75, burn: 22.5, ore_bonus: 0.6, sound: 0.5, rich: Some("magmite".into()) }), thermal: Some(thermal), gas_pockets: Some(GasPocketsData { count: 4, depth: [0.4, 0.55], size: [7.5, 12.0], warning: 1.5, push: 240.0, hurt: 5.5, shatter: 3.5, ore_bonus: 0.25, sound: 0.6, rich: Some("frostbloom".into()), materials: GasMaterialsData { fill: "gas ice".into(), burst: "cold vapour".into(), shards: "ice shards".into(), walls: "rime ice".into() } }) }, ..ObjectSurface::default() };
+        let beam = MeltRuleData { materials: vec!["blue ice".into()], by: HeatSourceKind::Beam, reach: 6.5, rate: 0.75, into: "water".into(), keep: 0.5 };
+        let thermal = SurfaceThermalData { melt: vec![flame, lava, beam], freeze: vec![FreezeRuleData { still: [22.5, 38.0], rate: 0.125, ..FreezeRuleData::default() }], budget: 80 };
+        let surface = ObjectSurface { recipe: SurfaceRecipeData { seed: 123_456_789_012, radius: 2048.5, core: 300.0, hills: 12.5, ..SurfaceRecipeData::default() }, cell: 2.0, gravity: 90.0, layer: -10, sun: Some(sun), atmosphere: Some(420.5), fog: Some(240.0), darkness: Some(SurfaceDarknessData { rock_reach: 30.5, air_reach: 175.0, depth: 0.875, ice_tint: Some([18, 40, 78, 255]) }), own: crate::core::ground_kind::SurfaceKindData { glows: vec![GroundGlowData { material: "crystal".into(), glow: crate::core::glow::ObjectGlow { reach: 40.5, color: [120, 220, 240, 255], strength: 0.75, shimmer: false, pulse: 0.0, night: false } }, GroundGlowData { material: "lava".into(), glow: crate::core::glow::ObjectGlow { reach: 90.0, color: [255, 120, 40, 255], strength: 1.0, shimmer: false, pulse: 3.5, night: false } }], ..crate::core::ground_kind::SurfaceKindData::default() }, looks: SurfaceLooksData { ore_looks: vec![GroundOreLookData { material: "iron ore".into(), style: OreStyleKind::Veins, base: [150, 104, 92, 255], light: [214, 200, 196, 255], dark: [84, 46, 40, 255], density: 0.625, size: 3.5, rim: 0.5, glint: [226, 234, 248, 255], glint_rate: 0.75 }, GroundOreLookData { material: "crystal".into(), style: OreStyleKind::Shards, ..GroundOreLookData::default() }], ground_looks: vec![GroundLookData { material: "soil".into(), style: GroundStyleKind::Soil, edge: 0.375, detail: 0.75, scale: 3.5, deepen: 0.125, accent: [140, 110, 80, 255], rim: None, glint: None, glint_rate: 0.0 }, GroundLookData { material: "grass".into(), style: GroundStyleKind::Grass, ..GroundLookData::default() }, GroundLookData { material: "frost rock".into(), style: GroundStyleKind::Rock, rim: Some([230, 240, 250, 255]), ..GroundLookData::default() }, GroundLookData { material: "glacier ice".into(), style: GroundStyleKind::Ice, glint: Some([236, 250, 255, 255]), glint_rate: 0.375, ..GroundLookData::default() }, GroundLookData { material: "packed snow".into(), style: GroundStyleKind::Snow, ..GroundLookData::default() }], liquid_looks: vec![GroundLiquidLookData { clarity: 12.5, ripple: [3.25, 9.0], shallow: [80, 170, 230, 255], ..GroundLiquidLookData::water() }, GroundLiquidLookData { foam_amount: 0.375, shimmer: 0.875, crack: [255, 150, 30, 255], ..GroundLiquidLookData::lava() }] }, heat: SurfaceHeatData { magma: Some(MagmaPocketsData { count: 7, depth: [0.25, 0.7], size: [12.5, 30.0], volume: 2.5, rate: 410.0, warning: 1.75, burn: 22.5, ore_bonus: 0.6, sound: 0.5, rich: Some("magmite".into()), finds: Some(crate::core::ground_heat::PocketFindsData { material: "fire geode".into(), count: [2, 4], size: 1.75 }) }), thermal: Some(thermal), gas_pockets: Some(GasPocketsData { count: 4, depth: [0.4, 0.55], size: [7.5, 12.0], warning: 1.5, push: 240.0, hurt: 5.5, shatter: 3.5, ore_bonus: 0.25, sound: 0.6, rich: Some("frostbloom".into()), materials: GasMaterialsData { fill: "gas ice".into(), burst: "cold vapour".into(), shards: "ice shards".into(), walls: "rime ice".into() } }) }, ..ObjectSurface::default() };
         ground.surface = Some(surface.clone());
         let call: syn::Stmt = syn::parse_str(GroundCodegen::canvas_lines(&ground).trim()).expect("a statement");
         let syn::Stmt::Expr(Expr::MethodCall(add), _) = call else { panic!("a call") };
         assert_eq!(add.method, "add_surface");
         assert_eq!(GroundCodegen::read_surface(&add.args[1]), Some(surface.clone()));
         let icy = crate::services::codegen_ground_kind::tests::icy();
-        let kinded = ObjectSurface { recipe: SurfaceRecipeData { layers: icy.recipe.layers, ..surface.recipe.clone() }, own: crate::core::ground_kind::SurfaceKindData { materials: icy.own.materials, ores: icy.own.ores, trickle: icy.own.trickle, ..surface.own.clone() }, ..surface };
+        let kinded = ObjectSurface { recipe: SurfaceRecipeData { layers: icy.recipe.layers, ..surface.recipe.clone() }, own: crate::core::ground_kind::SurfaceKindData { materials: icy.own.materials, ores: icy.own.ores, trickle: icy.own.trickle, fragile: icy.own.fragile, ..surface.own.clone() }, ..surface };
         ground.surface = Some(kinded.clone());
         let written = GroundCodegen::canvas_lines(&ground);
         assert!(written.contains("SandSurface::generate_kind("), "{written}");

@@ -1,4 +1,4 @@
-//! A jointed arm in the inspector: the upper arm, forearm and cover pictures each way round, the
+//! A jointed arm in the inspector: the upper arm, forearm, drill and extractor forearm and cover pictures each way round, the
 //! joints at rest, the upper arm's swing table, and how the aim turns (`quartz::jointed_arm`).
 
 use eframe::egui;
@@ -46,6 +46,10 @@ impl ArmFields {
         fields.text("  Forearm", "Turns on the elbow; carries the barrel, muzzle and lens", &mut set.forearm);
         fields.text("  Lit forearm", "Shown while the beam fires; empty for none", &mut set.forearm_lit);
         fields.text("  Cover", "Drawn over the arm, never turned (shoulder armour); empty for none", &mut set.cover);
+        fields.text("  Drill forearm", "Drawn instead of the forearm while the drill is in hand; empty draws the forearm (on the left set, empty mirrors the right one's when the left is a mirror)", &mut set.drill_forearm);
+        fields.text("  Lit drill forearm", "The drill forearm while the drill bites; empty for none", &mut set.drill_forearm_lit);
+        fields.text("  Extractor forearm", "Drawn instead of the forearm while the extractor is in hand; empty draws the forearm (on the left set, empty mirrors the right one's when the left is a mirror)", &mut set.extract_forearm);
+        fields.text("  Lit extractor forearm", "The extractor forearm while it draws a find out; empty for none", &mut set.extract_forearm_lit);
         fields.pair_of("  Shoulder", "Where the upper arm turns", &mut set.shoulder, 0.25);
         fields.pair_of("  Elbow", "Where the forearm turns, at rest", &mut set.elbow, 0.25);
         fields.pair_of("  Muzzle", "Where shots leave, at rest", &mut set.muzzle, 0.25);

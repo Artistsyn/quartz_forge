@@ -84,7 +84,7 @@ impl CombatCodegen {
         let mount = Self::mount_expr(gun.mount);
         let swap = gun.swap.as_ref().map_or_else(String::new, |swap| {
             let keys = swap.keys.iter().map(|key| format!("quartz::touch_pad::TouchPad::key({key:?})")).collect::<Vec<_>>().join(", ");
-            let entries: String = swap.entries.iter().map(|entry| format!(".with_arm_entry({:?}, {:?}, {:?}, {})", entry.label, entry.arm, entry.icon, entry.locked)).collect();
+            let entries: String = swap.entries.iter().map(Self::arm_entry_expr).collect();
             format!(".with_swap(vec![{keys}]).with_arm_names({:?}, {:?}){entries}", swap.beam_name, swap.gun_name)
         });
         let art = gun.art.as_ref().map_or_else(String::new, |art| format!(".with_art({})", crate::services::codegen_mount_art::MountArtCodegen::expr(art)));
@@ -186,10 +186,29 @@ impl CombatCodegen {
                 "with_swap" => gun.swap.get_or_insert_with(ObjectGunSwap::default).keys = method.args.first().map(crate::services::codegen_beam::BeamCodegen::strings).unwrap_or_default(),
                 "with_arm_names" => Self::read_arm_names(&method.args, gun.swap.get_or_insert_with(ObjectGunSwap::default)),
                 "with_arm_entry" => gun.swap.get_or_insert_with(ObjectGunSwap::default).entries.push(Self::read_arm_entry(&method.args)),
+                "with_arm_need" => Self::read_arm_need(&method.args, gun.swap.get_or_insert_with(ObjectGunSwap::default)),
                 _ => {}
             }
         }
         Some(gun)
+    }
+
+    /// `.with_arm_entry("label", "arm", "icon", locked)`, then `.with_arm_need("unlock", "words")`
+    /// when the wedge needs an unlock.
+    fn arm_entry_expr(entry: &ObjectArmEntry) -> String {
+        let entry_call = format!(".with_arm_entry({:?}, {:?}, {:?}, {})", entry.label, entry.arm, entry.icon, entry.locked);
+        if entry.needs.trim().is_empty() { entry_call } else { format!("{entry_call}.with_arm_need({:?}, {:?})", entry.needs, entry.needs_words) }
+    }
+
+    /// `with_arm_need("unlock", "words")`: the last wedge read needs the unlock.
+    fn read_arm_need(args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>, swap: &mut ObjectGunSwap) {
+        let text = |at: usize| match args.get(at) {
+            Some(Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(text), .. })) => text.value(),
+            _ => String::new(),
+        };
+        if let Some(entry) = swap.entries.last_mut() {
+            (entry.needs, entry.needs_words) = (text(0), text(1));
+        }
     }
 
     /// `with_arm_names("beam", "gun")`.
@@ -209,7 +228,7 @@ impl CombatCodegen {
             _ => String::new(),
         };
         let locked = matches!(args.get(3), Some(Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(locked), .. })) if locked.value);
-        ObjectArmEntry { label: text(0), arm: text(1), icon: text(2), locked }
+        ObjectArmEntry { label: text(0), arm: text(1), icon: text(2), locked, ..ObjectArmEntry::default() }
     }
 
     fn read_ruin(expr: &Expr, position: [f32; 2], vitals: &mut ObjectVitals) {
@@ -421,9 +440,24 @@ mod tests {
         let line = CombatCodegen::object_lines(&ship);
         let back = CombatCodegen::read_vitals(&assignment(line.lines().next().unwrap_or_default()).right, [40.0, -12.0]);
         assert_eq!(back.and_then(|read| read.gauge), Some(hud), "a HUD gauge reads back");
-        let player_gun = ObjectGun { mount: GunMountSpec { kind: GunMountKind::Swivel, arc: 75.0, turn_rate: 300.0 }, swap: Some(ObjectGunSwap { keys: vec!["tab".into(), "g".into()], beam_name: "Drill".into(), gun_name: "Rail".into(), entries: vec![ObjectArmEntry { label: "Rail".into(), arm: "gun".into(), icon: "target".into(), locked: false }, ObjectArmEntry { label: "Drill".into(), arm: "beam".into(), icon: "laser".into(), locked: false }, ObjectArmEntry { label: "Lance".into(), arm: "gun".into(), icon: String::new(), locked: true }] }), ..ObjectGun::default() };
+        let player_gun = ObjectGun { mount: GunMountSpec { kind: GunMountKind::Swivel, arc: 75.0, turn_rate: 300.0 }, swap: Some(ObjectGunSwap { keys: vec!["tab".into(), "g".into()], beam_name: "Drill".into(), gun_name: "Rail".into(), entries: vec![ObjectArmEntry { label: "Rail".into(), arm: "gun".into(), icon: "target".into(), locked: false, ..ObjectArmEntry::default() }, ObjectArmEntry { label: "Drill".into(), arm: "beam".into(), icon: "laser".into(), locked: false, ..ObjectArmEntry::default() }, ObjectArmEntry { label: "Lance".into(), arm: "gun".into(), icon: String::new(), locked: true, ..ObjectArmEntry::default() }, ObjectArmEntry { label: "Hand drill".into(), arm: "drill".into(), icon: "mining_laser".into(), locked: false, ..ObjectArmEntry::default() }] }), ..ObjectGun::default() };
         ship.vitals = None;
         ship.gun = Some(player_gun.clone());
         assert_eq!(CombatCodegen::read_gun(&assignment(&CombatCodegen::object_lines(&ship)).right), Some(player_gun), "the player's trigger reads back");
+    }
+
+    /// SF-7: a wedge that needs an unlock (the extractor, bought at the Kiln) is written with
+    /// its need and reads back with it; one that needs none writes no need.
+    #[test]
+    fn sf7_a_wedge_needing_an_unlock_is_written_and_read_back_unchanged() {
+        let mut mech = QuartzObjectBlueprint::new("mech".into(), "mech".into());
+        let extractor = ObjectArmEntry { label: "Extractor".into(), arm: "extractor".into(), icon: "tractor".into(), locked: false, needs: "extractor \"beam\"".into(), needs_words: "Buy at Kiln".into() };
+        let beam = ObjectArmEntry { label: "Mining beam".into(), arm: "beam".into(), icon: "mining_beam".into(), ..ObjectArmEntry::default() };
+        let swap = ObjectGunSwap { entries: vec![beam, extractor], ..ObjectGunSwap::default() };
+        let gun = ObjectGun { swap: Some(swap), ..ObjectGun::default() };
+        mech.gun = Some(gun.clone());
+        let text = CombatCodegen::object_lines(&mech);
+        assert_eq!(text.matches(".with_arm_need(").count(), 1, "only the extractor needs an unlock: {text}");
+        assert_eq!(CombatCodegen::read_gun(&assignment(&text).right), Some(gun), "{text}");
     }
 }

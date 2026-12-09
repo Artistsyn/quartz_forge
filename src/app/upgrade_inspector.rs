@@ -9,7 +9,7 @@ use crate::core::upgrade::{ObjectOffer, UpgradeKind};
 pub(super) struct OfferFields;
 
 impl OfferFields {
-    const KINDS: [(UpgradeKind, &'static str); 20] = [
+    const KINDS: [(UpgradeKind, &'static str); 22] = [
         (UpgradeKind::HoldRoom, "Hold room"),
         (UpgradeKind::Hull, "Hull"),
         (UpgradeKind::Shield, "Shield"),
@@ -30,6 +30,8 @@ impl OfferFields {
         (UpgradeKind::Theme, "Ship theme (the player's for good; amount is its place in the shipyard's list, 0 first)"),
         (UpgradeKind::Constructor, "Construction module (fits it, to build bases; amount unused)"),
         (UpgradeKind::DiveDepth, "Pressure hull (the mech dives this much deeper, world units)"),
+        (UpgradeKind::Good, "Goods (units of the good below into the hold, the stockpile takes the rest)"),
+        (UpgradeKind::Unlock, "Unlock (the player's for good, never a hold good: an arm tool a wedge needs; sold once; amount unused)"),
     ];
 
     /// The list, with a way to add and remove offers. True when anything changed.
@@ -62,6 +64,12 @@ impl OfferFields {
         fields.text("Label", "What the menu calls it", &mut offer.label);
         fields.choice("Raises", "Which part of the ship it raises", &mut offer.kind, &Self::KINDS);
         fields.ranged("Amount", "How much, in the part's units (thrust: a share, 0.1 is a tenth more)", &mut offer.amount, 0.0..=10_000.0);
+        if offer.kind != UpgradeKind::Unlock && (offer.kind == UpgradeKind::Good || !offer.good.is_empty()) {
+            fields.text("Good", "The cargo good a goods offer makes (a lens spare is named as its lens)", &mut offer.good);
+        }
+        if offer.kind == UpgradeKind::Unlock {
+            fields.text("Unlocks", "What it gives the player for good, as an arm wedge's \"Needs\" names it (\"extractor beam\")", &mut offer.good);
+        }
         fields.custom("Price", "Credits the first time", |ui| ui.add(egui::DragValue::new(&mut offer.price).range(0..=1_000_000)).changed());
         fields.ranged("Price growth", "Each purchase multiplies the price by this", &mut offer.growth, 1.0..=10.0);
         let mut stock = offer.stock.unwrap_or(0);

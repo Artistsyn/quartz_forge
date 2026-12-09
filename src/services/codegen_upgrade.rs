@@ -12,7 +12,7 @@ use crate::services::codegen_motion::MotionCodegen;
 pub struct UpgradeCodegen;
 
 impl UpgradeCodegen {
-    const KINDS: [(UpgradeKind, &'static str); 20] = [
+    const KINDS: [(UpgradeKind, &'static str); 22] = [
         (UpgradeKind::HoldRoom, "HoldRoom"),
         (UpgradeKind::Hull, "Hull"),
         (UpgradeKind::Shield, "Shield"),
@@ -33,6 +33,8 @@ impl UpgradeCodegen {
         (UpgradeKind::Theme, "Theme"),
         (UpgradeKind::Constructor, "Constructor"),
         (UpgradeKind::DiveDepth, "DiveDepth"),
+        (UpgradeKind::Good, "Good"),
+        (UpgradeKind::Unlock, "Unlock"),
     ];
 
     /// The `with_offers` call listing them, or nothing when there are none.
@@ -46,18 +48,19 @@ impl UpgradeCodegen {
 
     fn offer_expr(offer: &ObjectOffer) -> String {
         let name = Self::KINDS.iter().find(|(kind, _)| *kind == offer.kind).map_or("HoldRoom", |(_, name)| name);
-        let is_count = matches!(offer.kind, UpgradeKind::HoldRoom | UpgradeKind::RigKit | UpgradeKind::RigStorage | UpgradeKind::ShipyardHire | UpgradeKind::Theme);
+        let is_count = matches!(offer.kind, UpgradeKind::HoldRoom | UpgradeKind::RigKit | UpgradeKind::RigStorage | UpgradeKind::ShipyardHire | UpgradeKind::Theme | UpgradeKind::Good);
         #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "cargo room and a tier are whole counts")]
         let amount = if is_count { format!("{}", offer.amount.max(0.0) as u32) } else { format!("{:?}", offer.amount) };
-        let upgrade = if offer.kind == UpgradeKind::Constructor { format!("quartz::upgrade::Upgrade::{name}") } else { format!("quartz::upgrade::Upgrade::{name}({amount})") };
+        let upgrade = if matches!(offer.kind, UpgradeKind::Constructor | UpgradeKind::Unlock) { format!("quartz::upgrade::Upgrade::{name}") } else { format!("quartz::upgrade::Upgrade::{name}({amount})") };
         let stock = offer.stock.map_or_else(|| "None".to_owned(), |stock| format!("Some({stock})"));
         let older = offer.older_amount.map(|amount| format!(".with_older_amount(Some({amount:?}))")).unwrap_or_default();
         let apart = if offer.per_station { ".with_per_station(true)" } else { "" };
         let art = if offer.art.trim().is_empty() { String::new() } else { format!(".with_art({})", crate::services::codegen_screens::ScreensCodegen::picture_expr(&offer.art)) };
         let materials: String = offer.materials.iter().map(|(name, units)| format!(".with_material({name:?}, {units})")).collect();
         let after = if offer.after.trim().is_empty() { String::new() } else { format!(".with_after({:?})", offer.after) };
+        let good = if offer.good.trim().is_empty() { String::new() } else { format!(".with_good({:?})", offer.good) };
         format!(
-            "quartz::upgrade::Offer::new({:?}, {}, {upgrade}).with_growth({:?}).with_stock({stock}){older}{apart}{art}{materials}{after}",
+            "quartz::upgrade::Offer::new({:?}, {}, {upgrade}).with_growth({:?}).with_stock({stock}){older}{apart}{art}{materials}{after}{good}",
             offer.label, offer.price, offer.growth
         )
     }
@@ -92,6 +95,7 @@ impl UpgradeCodegen {
                 ("with_per_station", [Expr::Lit(literal)]) => offer.per_station = matches!(&literal.lit, syn::Lit::Bool(is_set) if is_set.value),
                 ("with_art", [art]) => offer.art = crate::services::codegen_screens::ScreensCodegen::included_path(art),
                 ("with_after", [label]) => offer.after = LandmarkCodegen::words(label).unwrap_or_default(),
+                ("with_good", [good]) => offer.good = LandmarkCodegen::words(good).unwrap_or_default(),
                 ("with_material", [name, units]) => {
                     if let (Some(name), Some(units)) = (LandmarkCodegen::words(name), MotionCodegen::number(units)) {
                         *offer.materials.entry(name).or_default() += Self::count(units);
@@ -118,10 +122,11 @@ mod tests {
     #[test]
     fn offers_are_written_and_read_back_unchanged() {
         let offers = vec![
-            ObjectOffer { label: "Hold +100".into(), price: 150, growth: 1.6, kind: UpgradeKind::HoldRoom, amount: 100.0, stock: Some(5), older_amount: None, per_station: true, art: "assets/station/goods/hold.png".into(), materials: BTreeMap::new(), after: String::new() },
-            ObjectOffer { label: "Thrust +10%".into(), price: 160, growth: 1.5, kind: UpgradeKind::Thrust, amount: 0.1, stock: None, older_amount: None, per_station: false, art: String::new(), materials: [("rime gas".to_owned(), 8), ("copper wire".to_owned(), 2)].into_iter().collect(), after: "Engines \"+10%\"".into() },
-            ObjectOffer { label: "Laser drill +0.25".into(), price: 90, growth: 1.5, kind: UpgradeKind::DigPower, amount: 0.25, stock: Some(6), older_amount: Some(0.5), per_station: false, art: "assets/parts/kit/laser.png".into(), materials: [("deep \"blue\" glow".to_owned(), 1)].into_iter().collect(), after: String::new() },
-            ObjectOffer { label: "Construction module".into(), price: 500, growth: 1.0, kind: UpgradeKind::Constructor, amount: 0.0, stock: Some(1), older_amount: None, per_station: false, art: String::new(), materials: BTreeMap::new(), after: String::new() },
+            ObjectOffer { label: "Hold +100".into(), price: 150, growth: 1.6, kind: UpgradeKind::HoldRoom, amount: 100.0, stock: Some(5), older_amount: None, per_station: true, art: "assets/station/goods/hold.png".into(), materials: BTreeMap::new(), after: String::new(), good: String::new() },
+            ObjectOffer { label: "Thrust +10%".into(), price: 160, growth: 1.5, kind: UpgradeKind::Thrust, amount: 0.1, stock: None, older_amount: None, per_station: false, art: String::new(), materials: [("rime gas".to_owned(), 8), ("copper wire".to_owned(), 2)].into_iter().collect(), after: "Engines \"+10%\"".into(), good: String::new() },
+            ObjectOffer { label: "Laser drill +0.25".into(), price: 90, growth: 1.5, kind: UpgradeKind::DigPower, amount: 0.25, stock: Some(6), older_amount: Some(0.5), per_station: false, art: "assets/parts/kit/laser.png".into(), materials: [("deep \"blue\" glow".to_owned(), 1)].into_iter().collect(), after: String::new(), good: String::new() },
+            ObjectOffer { label: "Basic lens".into(), price: 30, growth: 1.0, kind: UpgradeKind::Good, amount: 3.0, stock: None, older_amount: None, per_station: false, art: String::new(), materials: [("lens blank".to_owned(), 1)].into_iter().collect(), after: String::new(), good: "basic \"lens\"".into() },
+            ObjectOffer { label: "Construction module".into(), price: 500, growth: 1.0, kind: UpgradeKind::Constructor, amount: 0.0, stock: Some(1), older_amount: None, per_station: false, art: String::new(), materials: BTreeMap::new(), after: String::new(), good: String::new() },
         ];
         let written = UpgradeCodegen::offers_expr(&offers);
         let call: Expr = syn::parse_str(&format!("station{written}")).unwrap_or_else(|error| panic!("{error}: {written}"));
@@ -129,5 +134,18 @@ mod tests {
         let Some(Expr::Macro(listed)) = call.args.first() else { panic!("{written}") };
         assert_eq!(UpgradeCodegen::read_offers(listed), offers);
         assert!(UpgradeCodegen::offers_expr(&[]).is_empty());
+    }
+
+    /// SF-7: an unlock offer (the Kiln's extractor) is written as `Upgrade::Unlock` with the
+    /// unlock it gives and reads back unchanged.
+    #[test]
+    fn sf7_an_unlock_offer_is_written_and_read_back_unchanged() {
+        let offers = vec![ObjectOffer { label: "Extractor beam".into(), price: 120, growth: 1.0, kind: UpgradeKind::Unlock, amount: 0.0, stock: Some(1), art: "assets/mech/forearm_extractor.png".into(), good: "extractor beam".into(), ..ObjectOffer::default() }];
+        let written = UpgradeCodegen::offers_expr(&offers);
+        assert!(written.contains("quartz::upgrade::Upgrade::Unlock)") && written.contains(".with_good(\"extractor beam\")"), "{written}");
+        let call: Expr = syn::parse_str(&format!("station{written}")).unwrap_or_else(|error| panic!("{error}: {written}"));
+        let Expr::MethodCall(call) = call else { panic!("{written}") };
+        let Some(Expr::Macro(listed)) = call.args.first() else { panic!("{written}") };
+        assert_eq!(UpgradeCodegen::read_offers(listed), offers);
     }
 }

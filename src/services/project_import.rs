@@ -498,6 +498,12 @@ fn parse_object_followup_expr(
                     "roamer" => {
                         object.roamer = crate::services::codegen_species::SpeciesCodegen::read_roamer(&assign.right);
                     }
+                    "shellfish" => {
+                        object.shellfish = crate::services::codegen_shellfish::ShellfishCodegen::read_shellfish(&assign.right);
+                    }
+                    "extractor" => {
+                        object.extractor = crate::services::codegen_shellfish::ShellfishCodegen::read_extractor(&assign.right);
+                    }
                     "gait" => {
                         object.gait = crate::services::codegen_gait::GaitCodegen::read_gait(&assign.right);
                     }
@@ -980,6 +986,12 @@ fn import_custom_blocks_from_ast(
                 && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
             {
                 scene.premium = Some(premium);
+                updated += 1;
+            }
+            if let Some(lenses) = crate::services::codegen_tools::ToolsCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.lenses = lenses;
                 updated += 1;
             }
             if let Some(globe) = crate::services::codegen_planet_globe::PlanetGlobeCodegen::read(func)

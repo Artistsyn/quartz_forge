@@ -734,6 +734,7 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
         out.push_str(&crate::services::codegen_dweller::DwellerCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_planet_life::PlanetLifeCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_shellfish::ShellfishCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_motion_set::MotionSetCodegen::object_lines(obj));
@@ -808,6 +809,7 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
     out.push_str(&crate::services::codegen_hostile_mark::HostileMarkCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_hyperspace::HyperspaceCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_premium::PremiumCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_tools::ToolsCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_planet_globe::PlanetGlobeCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_screens::ScreensCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_ship_look::ShipLookCodegen::scene_lines(scene));
@@ -1054,6 +1056,7 @@ pub fn object_registration_body(object: &crate::core::quartz_domain::QuartzObjec
     out.push_str(&crate::services::codegen_dweller::DwellerCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_planet_life::PlanetLifeCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_shellfish::ShellfishCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_motion_set::MotionSetCodegen::object_lines(object));
@@ -1179,6 +1182,7 @@ pub fn object_build_body(object: &crate::core::quartz_domain::QuartzObjectBluepr
     out.push_str(&crate::services::codegen_dweller::DwellerCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_planet_life::PlanetLifeCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_shellfish::ShellfishCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_motion_set::MotionSetCodegen::object_lines(object));
@@ -1318,6 +1322,7 @@ pub fn spawn_template_body(object: &crate::core::quartz_domain::QuartzObjectBlue
     out.push_str(&crate::services::codegen_dweller::DwellerCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_planet_life::PlanetLifeCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_species::SpeciesCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_shellfish::ShellfishCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_gait::GaitCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_arm::ArmCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_motion_set::MotionSetCodegen::object_lines(object));

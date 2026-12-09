@@ -188,11 +188,11 @@ impl CombatFields {
     /// The radial's wedges: words, the arm each picks, an icon and a lock; none shows the beam
     /// and the gun by their names.
     fn arm_entries(fields: &mut Fields<'_>, entries: &mut Vec<ObjectArmEntry>) {
-        let arms = [("beam", "Beam"), ("gun", "Gun"), ("empty", "Empty slot")];
+        let arms = ObjectArmEntry::ARMS;
         let mut gone = None;
         for (index, entry) in entries.iter_mut().enumerate() {
             fields.text(&format!("  Wedge {} words", index + 1), "Shown while the wedge is hovered; wedge 1 is straight up, the rest clockwise, eight to a ring", &mut entry.label);
-            let mut arm = arms.iter().position(|(name, _)| *name == entry.arm).unwrap_or(2);
+            let mut arm = arms.iter().position(|(name, _)| *name == entry.arm).unwrap_or(arms.len() - 1);
             let options: Vec<(usize, &str)> = arms.iter().enumerate().map(|(at, (_, text))| (at, *text)).collect();
             fields.choice("    Arm", "What the wedge hands the trigger to; an empty slot is greyed", &mut arm, &options);
             arms[arm].0.clone_into(&mut entry.arm);
@@ -205,6 +205,10 @@ impl CombatFields {
                 entry.icon = icon.checked_sub(1).and_then(|at| CONTROL_GLYPHS.get(at)).map_or_else(String::new, |name| (*name).to_owned());
             }
             fields.check("    Locked", "Greyed and never picked", &mut entry.locked);
+            fields.text("    Needs", "An unlock the player must own before it is picked: what an Unlock offer gives (\"extractor beam\"); empty needs none", &mut entry.needs);
+            if !entry.needs.trim().is_empty() {
+                fields.text("    Until then", "What the locked wedge says until the player owns it (\"Buy at Kiln\")", &mut entry.needs_words);
+            }
             let mut remove = false;
             fields.check("    Remove", "Take this wedge out", &mut remove);
             gone = gone.or(remove.then_some(index));

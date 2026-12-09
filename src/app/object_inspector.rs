@@ -113,6 +113,7 @@ impl QuartzForgeApp {
         let has_life = blueprint.sentry.is_some() || blueprint.allegiance.is_some() || blueprint.haunts.is_some();
         changed |= Fields::section(ui, "Planet life", has_life, |ui| super::planet_life_inspector::PlanetLifeFields::body(ui, blueprint));
         changed |= Fields::section(ui, "Species and wildlife", blueprint.breed.is_some() || blueprint.roamer.is_some() || blueprint.gait.is_some(), |ui| super::species_inspector::SpeciesFields::body(ui, blueprint));
+        changed |= Fields::section(ui, "Shellfish and extractor", blueprint.shellfish.is_some() || blueprint.extractor.is_some(), |ui| super::shellfish_inspector::ShellfishFields::body(ui, blueprint));
         changed |= Fields::section(ui, "Jointed arm", blueprint.arm.is_some(), |ui| super::arm_inspector::ArmFields::body(ui, blueprint));
         changed |= Fields::section(ui, "Animation states", blueprint.motion_set.is_some(), |ui| super::motion_set_inspector::MotionSetFields::body(ui, blueprint));
         changed |= Fields::section(ui, "Great creature", blueprint.great_beast.is_some(), |ui| super::great_beast_inspector::GreatBeastFields::body(ui, blueprint));

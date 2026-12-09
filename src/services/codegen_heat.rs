@@ -4,14 +4,14 @@
 
 use syn::Expr;
 
-use crate::core::ground_heat::{FreezeRuleData, GasMaterialsData, GasPocketsData, HeatSourceKind, MeltRuleData, SurfaceThermalData};
+use crate::core::ground_heat::{FreezeRuleData, GasMaterialsData, GasPocketsData, HeatSourceKind, MeltRuleData, PocketFindsData, SurfaceThermalData};
 use crate::services::codegen_ground_kind::GroundKindCodegen;
 use crate::services::codegen_motion::MotionCodegen;
 
 pub struct HeatCodegen;
 
 impl HeatCodegen {
-    const SOURCES: [(HeatSourceKind, &'static str); 3] = [(HeatSourceKind::Lava, "Lava"), (HeatSourceKind::Flame, "Flame"), (HeatSourceKind::Any, "Any")];
+    const SOURCES: [(HeatSourceKind, &'static str); 4] = [(HeatSourceKind::Lava, "Lava"), (HeatSourceKind::Flame, "Flame"), (HeatSourceKind::Any, "Any"), (HeatSourceKind::Beam, "Beam")];
 
     /// The struct literal that makes `thermal` (`quartz::surface::SurfaceThermal`).
     pub fn thermal_expr(thermal: &SurfaceThermalData) -> String {
@@ -110,6 +110,30 @@ impl HeatCodegen {
     pub(crate) fn read_rich(expr: &Expr) -> Option<String> {
         let Expr::Call(call) = expr else { return None };
         call.args.first().and_then(GroundKindCodegen::text)
+    }
+
+    /// A magma pocket's finds as written: `None` or `Some(quartz::surface::PocketFinds { .. })`.
+    pub(crate) fn finds_expr(finds: Option<&PocketFindsData>) -> String {
+        finds.map_or_else(
+            || "None".to_owned(),
+            |finds| format!("Some(quartz::surface::PocketFinds {{ material: String::from({:?}), count: ({}, {}), size: {:?} }})", finds.material, finds.count[0], finds.count[1], finds.size),
+        )
+    }
+
+    /// The finds a generated `finds: Some(PocketFinds { .. })` field lays.
+    pub(crate) fn read_finds(expr: &Expr) -> Option<PocketFindsData> {
+        let Expr::Call(call) = expr else { return None };
+        let Some(Expr::Struct(literal)) = call.args.first() else { return None };
+        let mut finds = PocketFindsData::default();
+        for field in &literal.fields {
+            match GroundKindCodegen::field_name(&field.member).as_str() {
+                "material" => finds.material = GroundKindCodegen::text(&field.expr).unwrap_or_default(),
+                "count" => finds.count = GroundKindCodegen::pair(&field.expr).map_or(finds.count, |[low, high]| [Self::whole(low), Self::whole(high)]),
+                "size" => finds.size = MotionCodegen::number(&field.expr).unwrap_or(finds.size),
+                _ => {}
+            }
+        }
+        Some(finds)
     }
 
     /// The gas pockets a generated `GasPockets { .. }` literal describes.

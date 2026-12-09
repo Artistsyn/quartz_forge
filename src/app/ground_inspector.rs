@@ -50,6 +50,7 @@ impl GroundFields {
         fields.ranged("Ore bonus", "How much of the rock round a pocket turns to rich, rare ore", &mut magma.ore_bonus, 0.0..=1.0);
         fields.ranged("Magma sound", "How loud a breach's rumble and a vent's hiss are (0 silent)", &mut magma.sound, 0.0..=1.0);
         super::heat_inspector::HeatFields::rich(fields, "The material the rock round each pocket holds where the rarest ore would be (empty: that ore)", &mut magma.rich);
+        super::heat_inspector::HeatFields::finds(fields, &mut magma.finds);
     }
 
     /// How a planet's ore deposits are drawn, each removable, and a row to add one.
@@ -358,6 +359,7 @@ impl GroundFields {
             fields.choice("Aim", "", &mut drill.aim, &aims);
             fields.choice("Trigger", "", &mut drill.trigger, &triggers);
             TractorFields::names(fields, "Keys", "Key names that also run it, aimed by WASD or a touch stick; empty is the pointer alone", &mut drill.keys);
+            super::tools_inspector::ToolFields::edge(fields, &mut drill.edge);
             fields.custom("Bite effect", "Particle effect played where it bites", |ui| {
                 let mut name = drill.effect.clone().unwrap_or_default();
                 let changed = ui.add(egui::TextEdit::singleline(&mut name).hint_text("none")).changed();

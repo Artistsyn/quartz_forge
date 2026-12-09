@@ -83,7 +83,7 @@ impl BeamFields {
 
     fn dig(fields: &mut Fields<'_>, dig: &mut Option<ObjectBeamDig>) {
         let mut digs = dig.is_some();
-        fields.check("Digs", "Bites into planet ground where it stops, keeping what it cuts", &mut digs);
+        fields.check("Digs", "Bites into planet ground where it stops, keeping what it cuts; only a digging beam has a lens slot (the scene's Lenses)", &mut digs);
         if digs != dig.is_some() {
             *dig = digs.then(ObjectBeamDig::default);
         }

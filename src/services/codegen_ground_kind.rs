@@ -12,6 +12,7 @@ use crate::core::ground::ObjectSurface;
 use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundFeelData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, GroundSeaData, GroundTrickleData, LavaRindData, RecipeLayersData, SeaBandKind};
 use crate::services::codegen_combat::CombatCodegen;
 use crate::services::codegen_motion::MotionCodegen;
+use crate::services::codegen_tools::ToolsCodegen;
 
 /// Writes and reads a world kind's own ground.
 pub struct GroundKindCodegen;
@@ -26,12 +27,12 @@ impl GroundKindCodegen {
         (GroundRoleKind::Sand, "Sand"),
         (GroundRoleKind::Gravel, "Gravel"),
     ];
-    const SEA_BANDS: [(SeaBandKind, &'static str); 4] = [(SeaBandKind::Shallows, "Shallows"), (SeaBandKind::Mid, "Mid"), (SeaBandKind::Deep, "Deep"), (SeaBandKind::Trench, "Trench")];
+    pub(crate) const SEA_BANDS: [(SeaBandKind, &'static str); 4] = [(SeaBandKind::Shallows, "Shallows"), (SeaBandKind::Mid, "Mid"), (SeaBandKind::Deep, "Deep"), (SeaBandKind::Trench, "Trench")];
     const PHASES: [(GroundPhaseKind, &'static str); 4] = [(GroundPhaseKind::Solid, "Solid"), (GroundPhaseKind::Powder, "Powder"), (GroundPhaseKind::Liquid, "Liquid"), (GroundPhaseKind::Gas, "Gas")];
 
     /// Whether the surface sets any ground of its own (and so is written with `generate_kind`).
     pub fn has_kind(surface: &ObjectSurface) -> bool {
-        !surface.own.materials.is_empty() || !surface.own.ores.is_empty() || !surface.own.trickle.is_empty() || surface.own.lava_rind.is_some() || surface.recipe.layers != RecipeLayersData::default()
+        !surface.own.materials.is_empty() || !surface.own.ores.is_empty() || !surface.own.trickle.is_empty() || surface.own.lava_rind.is_some() || !surface.own.fragile.is_empty() || surface.recipe.layers != RecipeLayersData::default()
     }
 
     /// `std::sync::Arc::new(quartz::surface::GroundKind { .. })` for the surface's own ground.
@@ -62,13 +63,15 @@ impl GroundKindCodegen {
             || "None".to_owned(),
             |rind| format!("Some(quartz::surface::LavaRind {{ material: {}, reach: {:?}, cover: {:?} }})", Self::owned(&rind.material), rind.reach, rind.cover),
         );
+        let fragile: Vec<String> = surface.own.fragile.iter().map(ToolsCodegen::fragile_expr).collect();
         format!(
-            "std::sync::Arc::new(quartz::surface::GroundKind {{ materials: vec![{}], ores: vec![{}], bands: vec![{}], pools: vec![{}], drift: {drift}, sea: {sea}, trickle: vec![{}], lava_rind: {rind} }})",
+            "std::sync::Arc::new(quartz::surface::GroundKind {{ materials: vec![{}], ores: vec![{}], bands: vec![{}], pools: vec![{}], drift: {drift}, sea: {sea}, trickle: vec![{}], lava_rind: {rind}, fragile: vec![{}] }})",
             materials.join(", "),
             ores.join(", "),
             bands.join(", "),
             pools.join(", "),
-            trickle.join(", ")
+            trickle.join(", "),
+            fragile.join(", ")
         )
     }
 
@@ -136,6 +139,7 @@ impl GroundKindCodegen {
                 "sea" => surface.recipe.layers.sea = Self::some(&field.expr).and_then(Self::read_sea),
                 "trickle" => surface.own.trickle = items.iter().filter_map(Self::read_trickle).collect(),
                 "lava_rind" => surface.own.lava_rind = Self::some(&field.expr).and_then(Self::read_rind),
+                "fragile" => surface.own.fragile = items.iter().filter_map(ToolsCodegen::read_fragile).collect(),
                 _ => {}
             }
         }
@@ -334,7 +338,7 @@ impl GroundKindCodegen {
     }
 
     /// The value inside a `Some(value)` call; `None` for anything else.
-    fn some(expr: &Expr) -> Option<&Expr> {
+    pub(crate) fn some(expr: &Expr) -> Option<&Expr> {
         let Expr::Call(call) = expr else { return None };
         (Self::last_segment(&call.func) == "Some").then(|| call.args.first()).flatten()
     }
@@ -351,7 +355,7 @@ impl GroundKindCodegen {
         Some(text.value())
     }
 
-    fn color(expr: &Expr) -> Option<[u8; 4]> {
+    pub(crate) fn color(expr: &Expr) -> Option<[u8; 4]> {
         let Expr::Array(channels) = expr else { return None };
         let values: Vec<u8> = channels.elems.iter().filter_map(MotionCodegen::number).map(Self::byte).collect();
         <[u8; 4]>::try_from(values).ok()
@@ -390,6 +394,7 @@ impl GroundKindCodegen {
 pub(crate) mod tests {
     use super::*;
     use crate::core::ground_kind::GroundTakeData;
+    use crate::core::tools::{DigToolKind, FragileFindData};
 
     /// The ice world of `quartz_project::ground_kind`'s test, every field set at least once.
     pub(crate) fn icy() -> ObjectSurface {
@@ -404,6 +409,10 @@ pub(crate) mod tests {
         surface.own.trickle = vec![GroundTrickleData { material: "rime gas".into(), per_hour: 1.5 }];
         surface.own.materials.push(GroundMaterialData { name: "ember glass".into(), color: [255, 120, 40, 255], take: GroundTakeData { hand_only: false, no_rig: true }, ..GroundMaterialData::default() });
         surface.own.lava_rind = Some(LavaRindData { material: "ember glass".into(), reach: 2.5, cover: 0.55 });
+        surface.own.fragile = vec![
+            FragileFindData { material: "frostbloom".into(), intact_by: vec![DigToolKind::HeatBeam], broken_into: Some("frost shards".into()), whole: None, glow: 0.0, bed: None },
+            FragileFindData { material: "fire geode".into(), intact_by: vec![DigToolKind::Drill], broken_into: Some("slag".into()), whole: Some("fire opal".into()), glow: 6.0, bed: None },
+        ];
         let lens = BandPocketData { material: "water".into(), above: 0.82, scale: 9.0, from: 0.18, to: 0.34 };
         surface.recipe.layers = RecipeLayersData {
             bands: vec![

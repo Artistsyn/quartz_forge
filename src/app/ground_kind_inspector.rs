@@ -29,6 +29,7 @@ impl GroundKindFields {
         Self::ores(fields, &mut surface.own.ores);
         Self::trickle(fields, &mut surface.own.trickle);
         Self::lava_rind(fields, &mut surface.own.lava_rind);
+        super::tools_inspector::ToolFields::fragile(fields, &mut surface.own.fragile);
         Self::bands(fields, &mut surface.recipe.layers.bands);
         Self::pools(fields, &mut surface.recipe.layers.pools);
         Self::drift(fields, &mut surface.recipe.layers.drift);
@@ -239,7 +240,7 @@ impl GroundKindFields {
         fields.custom("", "An ore under the sea instead of the land's (none: the land's)", |ui| Self::pressed(ui, "Add seabed ore", || sea.floor_ores.push(GroundOreData::default())));
     }
 
-    fn pick<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: (&str, usize), value: &mut T, options: &[(T, &str)]) -> bool {
+    pub(super) fn pick<T: PartialEq + Copy>(ui: &mut egui::Ui, salt: (&str, usize), value: &mut T, options: &[(T, &str)]) -> bool {
         let mut changed = false;
         let current = options.iter().find(|(option, _)| option == value).map_or("", |(_, name)| *name);
         egui::ComboBox::from_id_salt(salt).selected_text(current).show_ui(ui, |ui| {
@@ -250,7 +251,7 @@ impl GroundKindFields {
         changed
     }
 
-    fn pressed(ui: &mut egui::Ui, label: &str, then: impl FnOnce()) -> bool {
+    pub(super) fn pressed(ui: &mut egui::Ui, label: &str, then: impl FnOnce()) -> bool {
         let pressed = ui.button(label).clicked();
         if pressed {
             then();

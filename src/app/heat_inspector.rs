@@ -5,13 +5,13 @@
 use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
-use crate::core::ground_heat::{FreezeRuleData, GasPocketsData, HeatSourceKind, MeltRuleData, SurfaceHeatData, SurfaceThermalData};
+use crate::core::ground_heat::{FreezeRuleData, GasPocketsData, HeatSourceKind, MeltRuleData, PocketFindsData, SurfaceHeatData, SurfaceThermalData};
 
 /// Draws a surface's thaw and freeze.
 pub(super) struct HeatFields;
 
 impl HeatFields {
-    const SOURCES: [(HeatSourceKind, &'static str); 3] = [(HeatSourceKind::Lava, "Lava"), (HeatSourceKind::Flame, "Engine flame"), (HeatSourceKind::Any, "Either")];
+    const SOURCES: [(HeatSourceKind, &'static str); 4] = [(HeatSourceKind::Lava, "Lava"), (HeatSourceKind::Flame, "Engine flame"), (HeatSourceKind::Any, "Any heat"), (HeatSourceKind::Beam, "Heat-lensed beam")];
 
     /// The thaw and freeze, then the gas pockets.
     pub(super) fn heat(fields: &mut Fields<'_>, heat: &mut SurfaceHeatData) {
@@ -58,6 +58,23 @@ impl HeatFields {
         Self::rich(fields, "The material the ice round each pocket holds where the rarest ore would be (empty: that ore)", &mut gas.rich);
     }
 
+    /// A magma pocket's rare finds: a material laid in small clumps round its ore shell.
+    pub(super) fn finds(fields: &mut Fields<'_>, finds: &mut Option<PocketFindsData>) {
+        let mut has = finds.is_some();
+        fields.check("Pocket finds", "Small clumps of one rare find laid in or just past each pocket's ore shell", &mut has);
+        if has != finds.is_some() {
+            *finds = has.then(PocketFindsData::default);
+        }
+        let Some(finds) = finds else { return };
+        fields.text("Find material", "The material each clump is made of (one of the planet's own)", &mut finds.material);
+        fields.custom("Clumps round a pocket", "The fewest and most clumps laid round each pocket", |ui| {
+            let low = ui.add(DragValue::new(&mut finds.count[0]).range(0..=12)).changed();
+            let high = ui.add(DragValue::new(&mut finds.count[1]).range(0..=12)).changed();
+            low || high
+        });
+        fields.ranged("Clump size", "Each clump's radius, cells (a clump holds a few cells)", &mut finds.size, 0.5..=6.0);
+    }
+
     /// A pocket's rich shell material; empty writes none.
     pub(super) fn rich(fields: &mut Fields<'_>, hint: &str, rich: &mut Option<String>) {
         let mut name = rich.clone().unwrap_or_default();
@@ -69,7 +86,7 @@ impl HeatFields {
         let mut gone = None;
         for (index, rule) in rules.iter_mut().enumerate() {
             Self::names(fields, &mut rule.materials);
-            fields.custom("Melted by", "Lava melts through any ground within reach; an engine flame only cells open to the air, where it meets the ground", |ui| {
+            fields.custom("Melted by", "Lava melts through any ground within reach; an engine flame only cells open to the air, where it meets the ground; a heat-lensed beam where it bites", |ui| {
                 let mut changed = false;
                 let current = Self::SOURCES.iter().find(|(kind, _)| *kind == rule.by).map_or("", |(_, name)| *name);
                 egui::ComboBox::from_id_salt(("melt_by", index)).selected_text(current).show_ui(ui, |ui| {
