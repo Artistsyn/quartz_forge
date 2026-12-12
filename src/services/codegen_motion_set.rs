@@ -14,7 +14,7 @@ pub struct MotionSetCodegen;
 
 impl MotionSetCodegen {
     /// Each data state with the engine variant it names.
-    const STATES: [(&'static str, &'static str); 6] = [("idle", "Idle"), ("walk", "Walk"), ("run", "Run"), ("jet", "Jet"), ("fall", "Fall"), ("land", "Land")];
+    const STATES: [(&'static str, &'static str); 7] = [("idle", "Idle"), ("walk", "Walk"), ("run", "Run"), ("jet", "Jet"), ("fall", "Fall"), ("land", "Land"), ("slide", "Slide")];
 
     /// `<id>.motion = ...;` when the object has a motion set with both sheets named.
     pub fn object_lines(blueprint: &QuartzObjectBlueprint) -> String {
@@ -39,14 +39,15 @@ impl MotionSetCodegen {
     fn spec(set: &ObjectMotionSet) -> String {
         let clips: Vec<String> = set.clips.iter().filter_map(Self::clip).collect();
         format!(
-            "quartz::motion_set::MotionSpec {{ clips: vec![{}], walk_from: {:?}, run_from: {:?}, hold: {:?}, fall_from: {:?}, land_after: {:?}, jolt: {} }}",
+            "quartz::motion_set::MotionSpec {{ clips: vec![{}], walk_from: {:?}, run_from: {:?}, hold: {:?}, fall_from: {:?}, land_after: {:?}, jolt: {}, slide_lean: {:?} }}",
             clips.join(", "),
             set.walk_from,
             set.run_from,
             set.hold,
             set.fall_from,
             set.land_after,
-            Self::pair(set.jolt)
+            Self::pair(set.jolt),
+            set.slide_lean
         )
     }
 
@@ -93,6 +94,7 @@ impl MotionSetCodegen {
                 "fall_from" => set.fall_from = number.unwrap_or(set.fall_from),
                 "land_after" => set.land_after = number.unwrap_or(set.land_after),
                 "jolt" => set.jolt = Self::read_pair(&field.expr).unwrap_or(set.jolt),
+                "slide_lean" => set.slide_lean = number.unwrap_or(set.slide_lean),
                 _ => {}
             }
         }
@@ -168,13 +170,14 @@ mod tests {
             frame: [48, 40],
             lifts: vec![0.0, -0.5, 1.0, 0.5],
             feet: vec![vec![[-0.5, 14.5], [3.5, 14.5]], vec![], vec![[2.0, 13.0]], vec![[-4.25, 14.0], [6.0, 12.5]]],
-            clips: vec![clip("idle", vec![0, 1], 2.0, 0.0), clip("walk", vec![2, 3, 1], 9.0, 60.0), clip("run", vec![3, 2], 12.0, 96.0), clip("jet", vec![1], 6.0, 0.0), clip("fall", vec![3], 5.0, 0.0), clip("land", vec![2, 0], 14.0, 0.0)],
+            clips: vec![clip("idle", vec![0, 1], 2.0, 0.0), clip("walk", vec![2, 3, 1], 9.0, 60.0), clip("run", vec![3, 2], 12.0, 96.0), clip("jet", vec![1], 6.0, 0.0), clip("fall", vec![3], 5.0, 0.0), clip("land", vec![2, 0], 14.0, 0.0), clip("slide", vec![3], 1.0, 0.0)],
             walk_from: 25.0,
             run_from: 410.0,
             hold: 0.2,
             fall_from: 70.0,
             land_after: 0.3,
             jolt: [0.6, 0.1],
+            slide_lean: 12.5,
         }
     }
 
@@ -193,6 +196,7 @@ mod tests {
         let line = MotionSetCodegen::object_lines(&mech);
         assert!(line.contains("MotionSet::cut_sheets((&*quartz::sprite::load_image"), "{line}");
         assert!(line.contains("MotionState::Land, quartz::motion_set::MotionClip { frames: vec![2, 0], fps: 14.0, stride: 0.0, looping: false }"), "{line}");
+        assert!(line.contains("MotionState::Slide, quartz::motion_set::MotionClip { frames: vec![3]") && line.contains("slide_lean: 12.5"), "SF2-k: the slide clip and its lean are written: {line}");
         assert_eq!(read_line(&line), Some(mech_set()));
         let mut unsheeted = mech_set();
         unsheeted.left_sheet.clear();

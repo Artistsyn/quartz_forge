@@ -15,7 +15,7 @@ impl MotionSetFields {
     pub(super) fn body(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
         let mut has = blueprint.motion_set.is_some();
         let mut changed = Fields::grid(ui, "object_motion_set", |fields| {
-            fields.check("Animation states", "Frames by what the body does: idle, walk, run, jet, fall, land. Arms stay layers and rise with each frame's shoulders", &mut has);
+            fields.check("Animation states", "Frames by what the body does: idle, walk, run, jet, fall, land, slide. Arms stay layers and rise with each frame's shoulders", &mut has);
         });
         if has != blueprint.motion_set.is_some() {
             blueprint.motion_set = has.then(ObjectMotionSet::default);
@@ -50,6 +50,7 @@ impl MotionSetFields {
             fields.ranged("Fall from", "Downward speed that shows a fall off the ground, units a second", &mut set.fall_from, 0.0..=2000.0);
             fields.ranged("Land after", "Seconds off the ground before a touchdown plays the landing", &mut set.land_after, 0.0..=3.0);
             fields.pair_of("Landing jolt", "Camera shake on landing: intensity and seconds (0 intensity for none)", &mut set.jolt, 0.01);
+            fields.ranged("Slide lean", "Degrees the body leans back against its motion while it slides on slick ground (0 stands upright); the slide clip holds its pose", &mut set.slide_lean, 0.0..=ObjectMotionSet::MOST_SLIDE_LEAN);
         })
     }
 
@@ -205,6 +206,8 @@ mod tests {
         assert_eq!(set.feet, vec![vec![], vec![], vec![], vec![[1.0, 14.5]]]);
         assert_eq!(MotionSetFields::next_state(&set), Some("idle"));
         set.clips.extend(["idle", "run", "jet", "fall", "land"].map(|state| ObjectMotionClip { state: state.into(), ..ObjectMotionClip::default() }));
+        assert_eq!(MotionSetFields::next_state(&set), Some("slide"), "SF2-k: a slide clip may be added");
+        set.clips.extend(["slide"].map(|state| ObjectMotionClip { state: state.into(), ..ObjectMotionClip::default() }));
         assert_eq!(MotionSetFields::next_state(&set), None);
     }
 

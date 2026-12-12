@@ -23,6 +23,13 @@ impl PremiumFields {
             fields.text("Name", "The currency's name on screen, in running text (120 syn)", &mut rules.premium_name);
             fields.number("Per fuel", "Premium a unit of drive fuel costs when it pays a jump's shortfall", &mut rules.premium_per_fuel, 0.1);
             fields.custom("Starting balance", "The premium a new game starts with", |ui| ui.add(egui::DragValue::new(&mut rules.start)).changed());
+            fields.number("Make-up per credit", "Premium a credit of a missing material costs when it makes up a listed good's bill (the seller's price)", &mut rules.makeup_per_credit, 0.01);
+            let mut goods = rules.makes_up.join(", ");
+            fields.text("Makes up", "Goods whose offers premium may complete by paying the missing materials, comma separated (the player confirms each)", &mut goods);
+            let listed: Vec<String> = goods.split(',').map(|good| good.trim().to_owned()).filter(|good| !good.is_empty()).collect();
+            if listed != rules.makes_up {
+                rules.makes_up = listed;
+            }
         });
         for problem in rules.problems() {
             ui.colored_label(egui::Color32::from_rgb(230, 170, 90), problem);

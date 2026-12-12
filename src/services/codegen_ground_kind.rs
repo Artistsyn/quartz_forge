@@ -11,8 +11,10 @@ use syn::{Expr, Member, Token};
 use crate::core::ground::ObjectSurface;
 use crate::core::ground_kind::{BandBedsData, BandPocketData, GroundBandData, GroundDriftData, GroundFeelData, GroundMaterialData, GroundOreData, GroundPhaseKind, GroundPoolData, GroundRoleKind, GroundSeaData, GroundTrickleData, LavaRindData, RecipeLayersData, SeaBandKind};
 use crate::services::codegen_combat::CombatCodegen;
+use crate::services::codegen_landform::LandformCodegen;
 use crate::services::codegen_motion::MotionCodegen;
 use crate::services::codegen_tools::ToolsCodegen;
+use crate::services::codegen_vault::VaultCodegen;
 
 /// Writes and reads a world kind's own ground.
 pub struct GroundKindCodegen;
@@ -64,8 +66,10 @@ impl GroundKindCodegen {
             |rind| format!("Some(quartz::surface::LavaRind {{ material: {}, reach: {:?}, cover: {:?} }})", Self::owned(&rind.material), rind.reach, rind.cover),
         );
         let fragile: Vec<String> = surface.own.fragile.iter().map(ToolsCodegen::fragile_expr).collect();
+        let features = LandformCodegen::features_expr(&layers.features);
+        let vaults = VaultCodegen::plan_expr(&layers.vaults);
         format!(
-            "std::sync::Arc::new(quartz::surface::GroundKind {{ materials: vec![{}], ores: vec![{}], bands: vec![{}], pools: vec![{}], drift: {drift}, sea: {sea}, trickle: vec![{}], lava_rind: {rind}, fragile: vec![{}] }})",
+            "std::sync::Arc::new(quartz::surface::GroundKind {{ materials: vec![{}], ores: vec![{}], bands: vec![{}], pools: vec![{}], drift: {drift}, sea: {sea}, trickle: vec![{}], lava_rind: {rind}, fragile: vec![{}], features: {features}, vaults: {vaults} }})",
             materials.join(", "),
             ores.join(", "),
             bands.join(", "),
@@ -89,12 +93,18 @@ impl GroundKindCodegen {
         if let Some([shortest, longest]) = material.lifetime {
             let _ = write!(made, ".with_lifetime({shortest}, {longest}, {sand}::MaterialId::EMPTY)");
         }
+        if material.take.unbreakable {
+            made.push_str(".unbreakable()");
+        }
         let feel = material.feel;
         if feel.grip != GroundFeelData::default().grip {
             let _ = write!(made, ".with_grip({:?})", feel.grip);
         }
         if feel.light != GroundFeelData::default().light {
             let _ = write!(made, ".with_light({:?})", feel.light);
+        }
+        if feel.corrosion.to_bits() != GroundFeelData::default().corrosion.to_bits() {
+            let _ = write!(made, ".with_corrosion({:?})", feel.corrosion);
         }
         let role = material.role.and_then(|role| Self::ROLES.iter().find(|(kind, _)| *kind == role)).map_or_else(|| "None".to_owned(), |(_, name)| format!("Some(quartz::surface::GroundRole::{name})"));
         format!("quartz::surface::GroundMaterial {{ material: {made}, role: {role}, decays_into: {}, hand_only: {}, no_rig: {} }}", Self::owned(&material.decays_into), material.take.hand_only, material.take.no_rig)
@@ -120,7 +130,7 @@ impl GroundKindCodegen {
         )
     }
 
-    fn owned(text: &str) -> String {
+    pub(crate) fn owned(text: &str) -> String {
         format!("String::from({text:?})")
     }
 
@@ -140,6 +150,8 @@ impl GroundKindCodegen {
                 "trickle" => surface.own.trickle = items.iter().filter_map(Self::read_trickle).collect(),
                 "lava_rind" => surface.own.lava_rind = Self::some(&field.expr).and_then(Self::read_rind),
                 "fragile" => surface.own.fragile = items.iter().filter_map(ToolsCodegen::read_fragile).collect(),
+                "features" => surface.recipe.layers.features = LandformCodegen::read_features(&field.expr),
+                "vaults" => surface.recipe.layers.vaults = VaultCodegen::read_plan(&field.expr),
                 _ => {}
             }
         }
@@ -179,6 +191,8 @@ impl GroundKindCodegen {
                 ("with_lifetime", [shortest, longest]) => material.lifetime = Some([Self::steps(*shortest), Self::steps(*longest)]),
                 ("with_grip", [grip]) => material.feel.grip = *grip,
                 ("with_light", [light]) => material.feel.light = *light,
+                ("with_corrosion", [corrosion]) => material.feel.corrosion = *corrosion,
+                ("unbreakable", []) => material.take.unbreakable = true,
                 _ => {}
             }
         }
@@ -400,14 +414,14 @@ pub(crate) mod tests {
     pub(crate) fn icy() -> ObjectSurface {
         let mut surface = ObjectSurface::default();
         surface.own.materials = vec![
-            GroundMaterialData { name: "packed snow".into(), role: Some(GroundRoleKind::Grass), density: 1.2, color: [222, 231, 241, 255], hardness: Some(0.5), shade_spread: 10, feel: GroundFeelData { grip: 0.85, light: 1.8 }, ..GroundMaterialData::default() },
+            GroundMaterialData { name: "packed snow".into(), role: Some(GroundRoleKind::Grass), density: 1.2, color: [222, 231, 241, 255], hardness: Some(0.5), shade_spread: 10, feel: GroundFeelData { grip: 0.85, light: 1.8, ..GroundFeelData::default() }, ..GroundMaterialData::default() },
             GroundMaterialData { name: "blue ice".into(), role: Some(GroundRoleKind::DeepRock), density: 0.95, color: [80, 132, 186, 255], grade: 2, ..GroundMaterialData::default() },
             GroundMaterialData { name: "cold vapour".into(), phase: GroundPhaseKind::Gas, density: 0.08, color: [226, 236, 248, 190], spread: 4, lifetime: Some([40, 120]), decays_into: "steam".into(), ..GroundMaterialData::default() },
         ];
         surface.own.ores = vec![GroundOreData { material: "crystal".into(), from: 0.62, to: 1.0, weight: 3.0, band: None }];
-        surface.own.materials.push(GroundMaterialData { name: "frostbloom".into(), color: [200, 230, 255, 255], grade: 2, take: GroundTakeData { hand_only: true, no_rig: false }, ..GroundMaterialData::default() });
+        surface.own.materials.push(GroundMaterialData { name: "frostbloom".into(), color: [200, 230, 255, 255], grade: 2, take: GroundTakeData { hand_only: true, ..GroundTakeData::default() }, ..GroundMaterialData::default() });
         surface.own.trickle = vec![GroundTrickleData { material: "rime gas".into(), per_hour: 1.5 }];
-        surface.own.materials.push(GroundMaterialData { name: "ember glass".into(), color: [255, 120, 40, 255], take: GroundTakeData { hand_only: false, no_rig: true }, ..GroundMaterialData::default() });
+        surface.own.materials.push(GroundMaterialData { name: "ember glass".into(), color: [255, 120, 40, 255], take: GroundTakeData { no_rig: true, ..GroundTakeData::default() }, ..GroundMaterialData::default() });
         surface.own.lava_rind = Some(LavaRindData { material: "ember glass".into(), reach: 2.5, cover: 0.55 });
         surface.own.fragile = vec![
             FragileFindData { material: "frostbloom".into(), intact_by: vec![DigToolKind::HeatBeam], broken_into: Some("frost shards".into()), whole: None, glow: 0.0, bed: None },
@@ -422,7 +436,10 @@ pub(crate) mod tests {
             pools: vec![GroundPoolData { above_share: 0.0, material: "packed snow".into() }, GroundPoolData { above_share: 0.88, material: "lava".into() }],
             drift: Some(GroundDriftData { wind: -1.0, depth: [2.0, 9.0], reach: 60.0 }),
             sea: None,
+            features: crate::services::codegen_landform::tests::fiery(),
+            vaults: crate::core::vault::VaultsData { alloy: "builder alloy".into(), door: "vault door".into(), sites: vec![crate::core::vault::VaultSiteData::default()], ..crate::core::vault::VaultsData::default() },
         };
+        surface.own.materials.push(GroundMaterialData { name: "builder alloy".into(), take: GroundTakeData { unbreakable: true, ..GroundTakeData::default() }, ..GroundMaterialData::default() });
         surface
     }
 
@@ -430,10 +447,14 @@ pub(crate) mod tests {
     fn a_sea_worlds_kind_is_written_and_read_back_unchanged() {
         let mut sea = ObjectSurface::default();
         sea.recipe.layers.sea = Some(GroundSeaData { cover: [0.88, 0.96], continents: [3.0, 6.0], shallows: 12.0, mid: 40.0, deep: 120.0, reach: 600.0, floor_ores: vec![GroundOreData { material: "copper ore".into(), from: 0.0, to: 0.3, weight: 2.0, band: None }, GroundOreData { material: "crystal".into(), to: 0.3, band: Some(SeaBandKind::Shallows), ..GroundOreData::default() }] });
+        sea.recipe.layers.features = crate::services::codegen_landform::tests::dormant();
         let written = GroundKindCodegen::kind_expr(&sea);
         let mut read = ObjectSurface::default();
         GroundKindCodegen::read_kind(&syn::parse_str::<Expr>(&written).unwrap(), &mut read);
         assert_eq!(read.recipe.layers, sea.recipe.layers, "{written}");
+        let mut lava_only = ObjectSurface::default();
+        lava_only.recipe.layers.features.lava_lakes = Some(crate::core::landform::LavaLakesData { cover: 0.3 });
+        assert!(GroundKindCodegen::has_kind(&lava_only), "landforms alone are written with generate_kind");
     }
 
     #[test]
@@ -444,5 +465,18 @@ pub(crate) mod tests {
         let mut read = ObjectSurface::default();
         GroundKindCodegen::read_kind(&written, &mut read);
         assert_eq!(read, icy);
+    }
+
+    #[test]
+    fn lk3_c_a_corrosive_gas_is_written_and_read_back_and_an_inert_one_writes_no_corrosion() {
+        let mut cave = icy();
+        let gas = GroundMaterialData { name: "corrosive gas".into(), phase: GroundPhaseKind::Gas, density: 0.2, color: [120, 150, 60, 160], spread: 2, feel: GroundFeelData { corrosion: 4.5, ..GroundFeelData::default() }, ..GroundMaterialData::default() };
+        cave.own.materials.push(gas);
+        let written = GroundKindCodegen::kind_expr(&cave);
+        assert!(written.contains(".with_corrosion(4.5)"), "{written}");
+        let mut read = ObjectSurface::default();
+        GroundKindCodegen::read_kind(&syn::parse_str::<Expr>(&written).unwrap_or_else(|error| panic!("{error}")), &mut read);
+        assert_eq!(read, cave, "the gas's corrosion round-trips");
+        assert!(!GroundKindCodegen::kind_expr(&icy()).contains("with_corrosion"), "a world that eats nothing writes no corrosion");
     }
 }

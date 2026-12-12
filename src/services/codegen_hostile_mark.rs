@@ -16,7 +16,7 @@ impl HostileMarkCodegen {
     pub fn scene_lines(scene: &SceneDocument) -> String {
         let Some(mark) = &scene.hostile_mark else { return String::new() };
         let [red, green, blue, alpha] = mark.color;
-        let edge = mark.edge.map_or_else(|| "None".to_owned(), |edge| format!("Some(quartz::hostile_mark::HostileEdge {{ size: {:?}, reach: {:?} }})", edge.size, edge.reach));
+        let edge = mark.edge.map_or_else(|| "None".to_owned(), |edge| format!("Some(quartz::hostile_mark::HostileEdge {{ size: {:?}, reach: {:?}, touch_scale: {:?}, distance_unit: {} }})", edge.size, edge.reach, edge.touch_scale, edge.distance_unit.map_or_else(|| "None".to_owned(), |unit| format!("Some({unit:?})"))));
         format!(
             "    canvas.set_hostile_mark(Some(quartz::hostile_mark::HostileMark {{ color: [{red}, {green}, {blue}, {alpha}], rim: {:?}, glow: {:?}, glow_width: {:?}, pulse: {:?}, fade: {:?}, edge: {edge}, most: {}, tags: {}, spared_tags: {} }}));\n",
             mark.rim,
@@ -72,7 +72,13 @@ impl HostileMarkCodegen {
         let Expr::Struct(written) = some.args.first()? else { return None };
         let defaults = SceneHostileEdge::default();
         let number = |name: &str| Self::field(written, name).and_then(MotionCodegen::number);
-        Some(SceneHostileEdge { size: number("size").unwrap_or(defaults.size), reach: number("reach").unwrap_or(defaults.reach) })
+        Some(SceneHostileEdge { size: number("size").unwrap_or(defaults.size), reach: number("reach").unwrap_or(defaults.reach), touch_scale: number("touch_scale").unwrap_or(defaults.touch_scale), distance_unit: Self::field(written, "distance_unit").map_or(defaults.distance_unit, Self::read_unit) })
+    }
+
+    /// `Some(1.0)` as a distance unit; `None` (or anything else) shows no distance.
+    fn read_unit(expr: &Expr) -> Option<f32> {
+        let Expr::Call(some) = expr else { return None };
+        some.args.first().and_then(MotionCodegen::number)
     }
 
     /// The tags of a written tag list, each the string literal its item starts from.

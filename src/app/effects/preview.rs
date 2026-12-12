@@ -240,6 +240,7 @@ impl EffectPreview {
             placement: ParticlePlacement { origin: (0.5, 0.62), units: 1.0 / self.scene_span.max(1.0), rotation: 0.0, velocity: (0.0, 0.0), z_index: 0 },
             age: self.age,
             image: self.image.clone(),
+            drift: ParticleBridge::drift(asset),
         };
         vec![(whole, backdrop), (whole, Item::Particles(sprite))]
     }

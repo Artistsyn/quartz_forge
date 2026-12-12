@@ -99,7 +99,7 @@ impl DataTools {
                 "problems": manifest.sounds.problems(),
                 "missing_files": manifest.sounds.missing_files(root),
             },
-            "warnings": report.warnings.iter().cloned().chain(manifest.scenes.iter().flat_map(|scene| crate::core::goods_sources::GoodsCheck::of(scene).warnings())).chain(Self::surface_problems(&manifest)).collect::<Vec<_>>(),
+            "warnings": report.warnings.iter().cloned().chain(manifest.scenes.iter().flat_map(|scene| crate::core::goods_sources::GoodsCheck::of(scene).warnings())).chain(manifest.scenes.iter().flat_map(crate::core::goods_sources::KeyCheck::scene_warnings)).chain(manifest.scenes.iter().flat_map(crate::core::status_kit::KitCheck::scene_warnings)).chain(manifest.scenes.iter().flat_map(crate::core::lock_kit::LockKitCheck::scene_warnings)).chain(manifest.scenes.iter().flat_map(crate::core::part_quality::SceneYardEconomy::scene_warnings)).chain(Self::surface_problems(&manifest)).collect::<Vec<_>>(),
             "older_single_file_project": report.legacy,
         }))
     }
@@ -255,6 +255,47 @@ mod tests {
         let report = DataTools::call("qf_project_data_check", &json!({}), Some(root.clone())).and_then(Result::ok).unwrap_or_default();
         let warnings = report["warnings"].as_array().cloned().unwrap_or_default();
         assert!(warnings.iter().any(|warning| warning.as_str().is_some_and(|words| words.contains("world") && words.contains("no such thing"))), "{report}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// LK3 test 6 (E13): a vault door whose key no reliquary, vault loot or station offer gives.
+    #[test]
+    fn lk3_c_the_data_check_warns_on_a_lock_whose_key_has_no_source() {
+        let root = std::env::temp_dir().join(format!("qf_key_check_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut manifest = ProjectManifest::new("keys".into());
+        manifest.scenes[0].lock_kit = Some(crate::core::lock_kit::SceneLockKit::forge_default());
+        let mut world = QuartzObjectBlueprint::new("world".into(), "world".into());
+        let mut surface = crate::core::ground::ObjectSurface::default();
+        surface.recipe.layers.vaults.sites = vec![crate::core::vault::VaultSiteData { key: "amber".into(), ..crate::core::vault::VaultSiteData::default() }];
+        world.surface = Some(surface);
+        manifest.scenes[0].objects.push(world);
+        ProjectStore::new(&root).save(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let report = DataTools::call("qf_project_data_check", &json!({}), Some(root.clone())).and_then(Result::ok).unwrap_or_default();
+        let warnings = report["warnings"].as_array().cloned().unwrap_or_default();
+        assert!(warnings.iter().any(|warning| warning.as_str().is_some_and(|words| words.contains("world") && words.contains("`amber`") && words.contains("`lit amber key`"))), "{report}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// LK3-c3a item 4 (E13): a vault approach asking `corrosion_guard` 0.9 in a game selling no
+    /// coating is warned by the data check.
+    #[test]
+    fn lk3_c_the_data_check_warns_on_a_gear_lock_nothing_reaches() {
+        use crate::core::vault::{LockData, LockKindData, VaultSiteData};
+        let root = std::env::temp_dir().join(format!("qf_gear_check_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut manifest = ProjectManifest::new("gear".into());
+        manifest.scenes[0].lock_kit = Some(crate::core::lock_kit::SceneLockKit::forge_default());
+        let mut world = QuartzObjectBlueprint::new("world".into(), "world".into());
+        let mut surface = crate::core::ground::ObjectSurface::default();
+        let coating = LockData { lock: LockKindData::Gear, stat: "corrosion_guard".into(), value: 0.9, rank: 3, ..LockData::default() };
+        surface.recipe.layers.vaults.sites = vec![VaultSiteData { key: "amber".into(), approach: Some(coating), ..VaultSiteData::default() }];
+        world.surface = Some(surface);
+        manifest.scenes[0].objects.push(world);
+        ProjectStore::new(&root).save(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let report = DataTools::call("qf_project_data_check", &json!({}), Some(root.clone())).and_then(Result::ok).unwrap_or_default();
+        let warnings = report["warnings"].as_array().cloned().unwrap_or_default();
+        assert!(warnings.iter().any(|warning| warning.as_str().is_some_and(|words| words.contains("world") && words.contains("corrosion_guard") && words.contains("0.9"))), "{report}");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

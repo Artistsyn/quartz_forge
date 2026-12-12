@@ -104,7 +104,7 @@ impl SceneEffects {
         let age = emitter.finished_after().map_or(self.clock, |end| self.clock % (end + 0.5));
         let placement = ParticlePlacement { origin: self.uv(place.rect.center() + reach), units: place.zoom / self.frame.1, rotation: turn, velocity: (0.0, 0.0), z_index: 0 };
         let image = self.image(asset, root);
-        self.items.push((Self::whole(), Item::Particles(ParticleSprite { emitter, placement, age, image })));
+        self.items.push((Self::whole(), Item::Particles(ParticleSprite { emitter, placement, age, image, drift: ParticleBridge::drift(asset) })));
     }
 
     /// Render this frame's effects and lay them over the view; nothing when there are none.

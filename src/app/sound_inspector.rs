@@ -1,6 +1,7 @@
 //! The project's sound bank in the inspector: the music track of each context the game is in and
 //! the crossfade between them, then every cue (its takes, level, pitch, jitter, bus, voice cap and
-//! looping), with the bank's problems and any file not in the project.
+//! looping, and a looping engine's idle gain, idle pitch, ease and rest gain), with the bank's
+//! problems and any file not in the project.
 
 use std::path::Path;
 
@@ -101,6 +102,13 @@ impl SoundFields {
             fields.choice("Bus", "Which volume slider of the settings it follows", &mut bus, &buses);
             fields.custom("Voice cap", "At most this many at once, the oldest giving way; 0 is no cap", |ui| ui.add(egui::DragValue::new(&mut cap).range(0..=64)).changed());
             fields.check("Looping", "Plays on until stopped (engines, beams, beds)", &mut cue.looping);
+            if cue.looping {
+                let throttle = &mut cue.throttle;
+                fields.ranged("Idle gain", "Share of its volume heard while an engine only hovers or idles; a full burn plays at its volume", &mut throttle.idle_gain, 0.0..=1.0);
+                fields.ranged("Idle pitch", "Pitch while hovering or idling; a full burn plays at 1.1", &mut throttle.idle_pitch, 0.25..=2.0);
+                fields.ranged("Ease", "Seconds the heard throttle takes to follow the engine, so tapped keys hum steadily", &mut throttle.ease, 0.0..=2.0);
+                fields.ranged("Rest gain", "Share heard with the engine off (landed or coasting); 0 is silent", &mut throttle.rest_gain, 0.0..=1.0);
+            }
         });
         if bus != cue.bus {
             bus.clone_into(&mut cue.bus);

@@ -1,11 +1,13 @@
 //! Raids in the inspector: how often fresh copies of the object arrive near the player, how
-//! many may be about, how far off, and the notice shown when one does.
+//! many may be about, how far off, the notice shown when one does, and the variants sent in its
+//! stead where the danger reaches them.
 
 use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
 use crate::core::quartz_domain::QuartzObjectBlueprint;
-use crate::core::raid::ObjectRaids;
+use super::lock_kit_inspector::LockKitFields;
+use crate::core::raid::{ObjectRaidVariant, ObjectRaids};
 
 pub(super) struct RaidFields;
 
@@ -26,6 +28,14 @@ impl RaidFields {
             fields.ranged("First after", "Seconds before the first can arrive", &mut raids.first_after, 0.0..=3600.0);
             fields.ranged("Station clearance", "None arrive this close to a station (world units)", &mut raids.keep_clear, 0.0..=50000.0);
             fields.text("Notice", "Shown at the top of the screen when one arrives; empty shows nothing", &mut raids.notice);
+            fields.ranged("Own weight", "Its weight against its variants' when a copy is picked", &mut raids.own_weight, 0.0..=100.0);
+            LockKitFields::rows(fields, "Variant", &mut raids.variants, ObjectRaidVariant::default, Self::variant);
         })
+    }
+
+    fn variant(fields: &mut Fields<'_>, label: &str, row: &mut ObjectRaidVariant) {
+        fields.text(&format!("{label} object"), "A template-only object sent in this one's stead", &mut row.template);
+        fields.ranged(&format!("{label} from danger"), "Sent only where the danger reaches this (the danger bands' scale)", &mut row.from_danger, 0.0..=100.0);
+        fields.ranged(&format!("{label} weight"), "Its weight against the own weight and other variants'; of one object's rows, the highest danger reached counts", &mut row.weight, 0.0..=100.0);
     }
 }

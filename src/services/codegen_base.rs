@@ -19,7 +19,7 @@ use crate::services::codegen_motion::MotionCodegen;
 pub struct OutpostCodegen;
 
 impl OutpostCodegen {
-    const KINDS: [(OutpostKind, &'static str); 3] = [(OutpostKind::Depot, "Depot"), (OutpostKind::Refinery, "Refinery"), (OutpostKind::Pad, "Pad")];
+    const KINDS: [(OutpostKind, &'static str); 5] = [(OutpostKind::Depot, "Depot"), (OutpostKind::Refinery, "Refinery"), (OutpostKind::Pad, "Pad"), (OutpostKind::Shipyard, "Shipyard"), (OutpostKind::Fabricator, "Fabricator")];
 
     /// The constructor, foundation and module lines for what the object has.
     pub fn object_lines(blueprint: &QuartzObjectBlueprint) -> String {
@@ -75,7 +75,8 @@ impl OutpostCodegen {
 
     fn recipe_expr(recipe: &ObjectRecipe) -> String {
         let pairs = |goods: &BTreeMap<String, u32>| goods.iter().map(|(name, units)| format!("({name:?}, {units})")).collect::<Vec<_>>().join(", ");
-        format!("quartz::base::Recipe::new(&[{}], &[{}], {:?})", pairs(&recipe.takes), pairs(&recipe.makes), recipe.seconds)
+        let tier = if recipe.tier > 1 { format!(".with_tier({})", recipe.tier) } else { String::new() };
+        format!("quartz::base::Recipe::new(&[{}], &[{}], {:?}){tier}", pairs(&recipe.takes), pairs(&recipe.makes), recipe.seconds)
     }
 
     /// `.method(picture)` built into the game from project path `path`, or nothing without one.
@@ -170,9 +171,11 @@ impl OutpostCodegen {
     }
 
     fn read_recipe(expr: &Expr) -> Option<ObjectRecipe> {
-        let Expr::Call(call) = expr else { return None };
+        let (call, methods) = CombatCodegen::chain(expr)?;
         let [takes, makes, seconds] = call.args.iter().collect::<Vec<_>>()[..] else { return None };
-        Some(ObjectRecipe { takes: Self::goods(takes), makes: Self::goods(makes), seconds: MotionCodegen::number(seconds)? })
+        let tier = methods.iter().find(|method| method.method == "with_tier").and_then(|method| method.args.first()).and_then(MotionCodegen::number);
+        let tier = tier.map_or(1, |tier| u8::try_from(Self::count(tier)).unwrap_or(u8::MAX));
+        Some(ObjectRecipe { takes: Self::goods(takes), makes: Self::goods(makes), seconds: MotionCodegen::number(seconds)?, tier })
     }
 
     /// The pairs in `&[("name", 3), ..]`.
@@ -246,7 +249,7 @@ mod tests {
         let mut blueprint = QuartzObjectBlueprint::new("refinery".into(), "refinery".into());
         assert!(OutpostCodegen::object_lines(&blueprint).is_empty());
         let tier = |credits: u32, image: &str| ObjectBuildTier { credits, materials: [("iron ore".to_owned(), 15), ("copper ore".to_owned(), 10)].into_iter().collect(), build_seconds: 30.0, image: image.to_owned(), capacity: 0, speed: 2.0, repair_cost: 0.5 };
-        let recipe = ObjectRecipe { takes: [("iron ore".to_owned(), 3)].into_iter().collect(), makes: [("alloy plate".to_owned(), 1)].into_iter().collect(), seconds: 12.0 };
+        let recipe = ObjectRecipe { takes: [("iron ore".to_owned(), 3)].into_iter().collect(), makes: [("alloy plate".to_owned(), 1)].into_iter().collect(), seconds: 12.0, tier: 1 };
         let constructor = ObjectConstructor { fitted: true, foundation: "slab".into(), modules: vec!["depot".into(), "refinery".into()], keys: vec!["k".into()], reach: 380.0 };
         let foundation = ObjectFoundation { slot_width: 30.0, depth: 20.0, headroom: 120.0, tiers: vec![tier(300, "assets/base/foundation_1.png")], scaffold: "assets/base/scaffold.png".into(), drone: String::new(), away_hours: 6.0 };
         let module = ObjectOutpostModule { kind: OutpostKind::Refinery, label: "refinery".into(), slots: 3, tiers: vec![tier(200, "assets/base/refinery_1.png"), tier(900, "")], recipes: vec![recipe] };
@@ -255,5 +258,18 @@ mod tests {
         assert_eq!(OutpostCodegen::read_constructor(&lines[0]), Some(constructor));
         assert_eq!(OutpostCodegen::read_foundation(&lines[1]), Some(foundation));
         assert_eq!(OutpostCodegen::read_outpost_module(&lines[2]), Some(module));
+    }
+
+    #[test]
+    fn a_tiered_recipe_and_the_shipyard_and_fabricator_kinds_are_written_and_read_back_unchanged() {
+        let steel = ObjectRecipe { takes: [("alloy plate".to_owned(), 2), ("iron ore".to_owned(), 2)].into_iter().collect(), makes: [("steel plate".to_owned(), 1)].into_iter().collect(), seconds: 20.0, tier: 2 };
+        for (kind, recipes) in [(OutpostKind::Refinery, vec![steel]), (OutpostKind::Shipyard, Vec::new()), (OutpostKind::Fabricator, Vec::new())] {
+            let mut blueprint = QuartzObjectBlueprint::new("module".into(), "module".into());
+            let module = ObjectOutpostModule { kind, label: "module".into(), slots: 3, tiers: vec![ObjectBuildTier::default(), ObjectBuildTier::default()], recipes };
+            blueprint.outpost_module = Some(module.clone());
+            let written = OutpostCodegen::object_lines(&blueprint);
+            assert!(kind != OutpostKind::Refinery || written.contains(".with_tier(2)"), "{written}");
+            assert_eq!(OutpostCodegen::read_outpost_module(&assigned(&written)[0]), Some(module), "{written}");
+        }
     }
 }

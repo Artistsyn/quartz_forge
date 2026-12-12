@@ -340,6 +340,7 @@ mod tests {
         let mut touch = TouchControlsSpec::default();
         touch.buttons.push(TouchButtonSpec { keys: vec!["f".into()], centre: [3000.0, 1950.5], radius: 120.0, color: [120, 220, 255, 90], icon: "dock".into(), when: "context".into(), ..TouchButtonSpec::default() });
         touch.buttons.push(TouchButtonSpec { keys: vec!["q".into()], icon: "strafe_left".into(), image: "assets/ui/q.png".into(), ..TouchButtonSpec::default() });
+        touch.buttons.push(TouchButtonSpec { keys: vec!["alt_click".into()], centre: [420.0, 930.0], radius: 126.0, icon: "missile".into(), when: "secondary".into(), ..TouchButtonSpec::default() });
         let tile = |label: &str, glyph: &str, keys: &[&str], act: &str| MenuTileSpec { label: label.into(), glyph: glyph.into(), keys: keys.iter().map(|key| (*key).to_owned()).collect(), act: act.into() };
         touch.menu = Some(TouchMenuSpec {
             centre: [3640.5, 240.0],

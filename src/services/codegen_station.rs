@@ -4,7 +4,7 @@
 use syn::Expr;
 
 use crate::core::quartz_domain::QuartzObjectBlueprint;
-use crate::core::station::ObjectStation;
+use crate::core::station::{ObjectCalm, ObjectStation, ObjectYard};
 use crate::services::codegen_combat::CombatCodegen;
 use crate::services::codegen_landmark::LandmarkCodegen;
 use crate::services::codegen_motion::MotionCodegen;
@@ -20,8 +20,12 @@ impl StationCodegen {
         let card = station.card.as_ref().filter(|card| !card.title.trim().is_empty()).map_or_else(String::new, |card| format!(".with_card({})", LandmarkCodegen::card_expr(card)));
         let offers = crate::services::codegen_upgrade::UpgradeCodegen::offers_expr(&station.offers);
         let goods_art = Self::goods_art_expr(station);
+        let yard = station.yard.as_ref().map_or_else(String::new, |yard| {
+            format!(".with_yard(quartz::shipyard::StationYard::new({}, quartz::shipyard::YardFee {{ minimum: {}, share: {:?} }}))", yard.tier, yard.fee_minimum, yard.fee_share)
+        });
+        let calm = station.calm.as_ref().map_or_else(String::new, |calm| format!(".with_calm({:?}, {:?})", calm.reach, calm.assist));
         format!(
-            "    {}.station = Some(Box::new(quartz::station::Station::new({:?}).with_prices(vec![{prices}]).with_repair_cost({:?}).with_dock_speed({:?}){card}{offers}{goods_art}));\n",
+            "    {}.station = Some(Box::new(quartz::station::Station::new({:?}).with_prices(vec![{prices}]).with_repair_cost({:?}).with_dock_speed({:?}){card}{offers}{goods_art}{yard}{calm}));\n",
             blueprint.id, station.dock_range, station.repair_cost, station.dock_speed
         )
     }
@@ -41,6 +45,8 @@ impl StationCodegen {
                 ("with_card", [Expr::Struct(card)]) => station.card = Some(LandmarkCodegen::read_card(card)),
                 ("with_offers", [Expr::Macro(listed)]) => station.offers = crate::services::codegen_upgrade::UpgradeCodegen::read_offers(listed),
                 ("with_goods_art", [Expr::MethodCall(collect)]) => station.goods_art = Self::read_goods_art(collect),
+                ("with_yard", [Expr::Call(yard)]) => station.yard = Self::read_yard(yard),
+                ("with_calm", [reach, assist]) => station.calm = MotionCodegen::number(reach).zip(MotionCodegen::number(assist)).map(|(reach, assist)| ObjectCalm { reach, assist }),
                 _ => {}
             }
         }
@@ -70,6 +76,22 @@ impl StationCodegen {
             Some((good, crate::services::codegen_screens::ScreensCodegen::included_path(picture)))
         };
         pairs.elems.iter().filter_map(read).collect()
+    }
+
+    /// The yard a generated `StationYard::new(tier, YardFee { minimum, share })` describes.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a tier and a fee are whole non-negative counts")]
+    fn read_yard(call: &syn::ExprCall) -> Option<ObjectYard> {
+        let [tier, Expr::Struct(fee)] = call.args.iter().collect::<Vec<_>>()[..] else { return None };
+        let mut yard = ObjectYard { tier: MotionCodegen::number(tier)?.clamp(1.0, 255.0) as u8, ..ObjectYard::default() };
+        for field in &fee.fields {
+            let (syn::Member::Named(name), Some(number)) = (&field.member, MotionCodegen::number(&field.expr)) else { continue };
+            match name.to_string().as_str() {
+                "minimum" => yard.fee_minimum = number.max(0.0) as u32,
+                "share" => yard.fee_share = number.max(0.0),
+                _ => {}
+            }
+        }
+        Some(yard)
     }
 
     /// The listed `(what, price)` pairs into the station's prices.
@@ -110,6 +132,13 @@ mod tests {
         station.goods_art = [("iron ore".to_owned(), "assets/station/goods/iron.png".to_owned()), ("crystal".to_owned(), "assets/decor/crystals.png".to_owned())].into_iter().collect();
         station.offers[0].art = "assets/parts/kit/laser.png".into();
         post.station = Some(station.clone());
-        assert_eq!(read_back(&post), Some(station), "with goods and offer pictures");
+        assert_eq!(read_back(&post), Some(station.clone()), "with goods and offer pictures");
+        station.yard = Some(ObjectYard { tier: 2, fee_minimum: 300, fee_share: 0.08 });
+        station.offers[0].tier = 2;
+        post.station = Some(station.clone());
+        assert_eq!(read_back(&post), Some(station.clone()), "with a yard and a tiered offer");
+        station.calm = Some(ObjectCalm { reach: 1100.0, assist: 45.0 });
+        post.station = Some(station.clone());
+        assert_eq!(read_back(&post), Some(station), "with a calm docking zone (C25)");
     }
 }

@@ -134,4 +134,46 @@ mod tests {
         assert!(leaked.is_none(), "great beast code leaked into raw setup code: {:?}", leaked.map(|block| &block.code));
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    /// LK3-b: an apex hide's ask is written beside the hide's armour, read back from the line and
+    /// imported from the scene source unchanged.
+    #[test]
+    fn lk3_b_an_apex_hides_needs_are_written_read_back_and_imported_unchanged() {
+        use crate::core::project::EditorProjectState;
+        use crate::core::vault::{LockData, LockKindData};
+        use crate::services::project_import::import_files_into_state;
+        use crate::services::project_sync::build_scene_source;
+
+        let mut plan = kite();
+        plan.fight.hide.needs = Some(LockData { lock: LockKindData::Gear, stat: "grade".into(), value: 4.0, ..LockData::default() });
+        let mut body = QuartzObjectBlueprint::new("kite".into(), "kite".into());
+        body.great_beast = Some(plan.clone());
+        let line = GreatBeastCodegen::object_lines(&body);
+        assert!(line.contains("hide_needs"), "the ask is written: {line}");
+        assert_eq!(read_line(&line), Some(plan.clone()));
+        let unique = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
+        let root = std::env::temp_dir().join(format!("qf_great_beast_hide_{unique}"));
+        std::fs::create_dir_all(root.join("src/scenes")).unwrap();
+        let rel = "src/scenes/main_scene.rs";
+        let mut state = EditorProjectState::new("beasthide".to_owned());
+        state.manifest.scenes[0].source_file = rel.to_owned();
+        state.manifest.scenes[0].objects = vec![body];
+        std::fs::write(root.join(rel), build_scene_source(&state, 0)).unwrap();
+        let mut imported = EditorProjectState::new("beasthide".to_owned());
+        imported.manifest.scenes[0].source_file = rel.to_owned();
+        import_files_into_state(&mut imported, &root, &[rel.to_owned()], true).unwrap();
+        let read = imported.manifest.scenes[0].objects.iter().find(|object| object.id == "kite").map(|object| object.great_beast.clone());
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(read, Some(Some(plan)), "imported with its ask");
+    }
+
+    #[test]
+    fn ar3h_a_bosses_finds_are_written_and_read_back_unchanged() {
+        let mut plan = kite();
+        let part = crate::core::combat::ObjectPartLoot { pool: vec!["module:ion_beam".into()], tiers: vec![0.0, 0.0, 0.0, 0.85, 0.15] };
+        plan.fight.finds = vec![crate::core::combat::ObjectLootDrop { weight: 0.25, part: Some(part), ..Default::default() }, crate::core::combat::ObjectLootDrop { weight: 0.04, tech: "module:cryo_beam".into(), ..Default::default() }];
+        let mut body = QuartzObjectBlueprint::new("kite".into(), "kite".into());
+        body.great_beast = Some(plan.clone());
+        assert_eq!(read_line(&GreatBeastCodegen::object_lines(&body)), Some(plan));
+    }
 }

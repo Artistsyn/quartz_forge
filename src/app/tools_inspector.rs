@@ -6,7 +6,7 @@ use eframe::egui;
 use super::fields::Fields;
 use super::ground_kind_inspector::GroundKindFields;
 use crate::core::ground_kind::SeaBandKind;
-use crate::core::tools::{DigToolKind, DrillEdgeData, FragileFindData, LensWearData, LooseBedData, SceneLens};
+use crate::core::tools::{DigToolKind, DrillEdgeData, DrillExtendData, FragileFindData, LensWearData, LooseBedData, SceneLens};
 
 pub(super) struct ToolFields;
 
@@ -84,6 +84,13 @@ impl ToolFields {
         fields.custom("  Grade", "Ground of a higher grade it refuses to cut", |ui| ui.add(egui::DragValue::new(&mut edge.grade).range(0..=255)).changed());
         fields.ranged("  Hurt", "Damage each bite does to a body with vitals where it bites", &mut edge.hurt, 0.0..=200.0);
         fields.ranged("  Knock", "Momentum each bite gives that body, away from the holder", &mut edge.knock, 0.0..=2000.0);
+        fields.ranged("  Touch", "How far past a body's drawn box a bite still hurts it, world units", &mut edge.touch, 0.0..=40.0);
+    }
+
+    /// How a drill's bit slides out to the bite while it bites, so it reads as what does the hurt.
+    pub(super) fn extend(fields: &mut Fields<'_>, extend: &mut DrillExtendData) {
+        fields.ranged("Bit reach-out", "Seconds the bit takes to slide out to the bite (and home on release); 0 keeps it home", &mut extend.seconds, 0.0..=1.0);
+        fields.ranged("Bit grows", "Times its size the drill's forearm is drawn when all the way out", &mut extend.scale, 0.5..=2.0);
     }
 
     /// A world kind's fragile finds.

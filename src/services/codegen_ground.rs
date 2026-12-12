@@ -13,6 +13,7 @@ use crate::core::ground::{
 use crate::core::glow::GroundGlowData;
 use crate::core::marker::ObjectBeacon;
 use crate::core::quartz_domain::QuartzObjectBlueprint;
+use crate::services::codegen_grip::GripCodegen;
 use crate::services::codegen_combat::CombatCodegen;
 use crate::services::codegen_glow::GlowCodegen;
 use crate::services::codegen_ground_kind::GroundKindCodegen;
@@ -120,8 +121,8 @@ impl GroundCodegen {
     /// The struct literal that makes `magma` (`quartz::surface::MagmaPockets`).
     fn magma_expr(magma: &MagmaPocketsData) -> String {
         format!(
-            "quartz::surface::MagmaPockets {{ count: {}, depth: ({:?}, {:?}), size: ({:?}, {:?}), volume: {:?}, rate: {:?}, warning: {:?}, burn: {:?}, ore_bonus: {:?}, sound: {:?}, rich: {}, finds: {} }}",
-            magma.count, magma.depth[0], magma.depth[1], magma.size[0], magma.size[1], magma.volume, magma.rate, magma.warning, magma.burn, magma.ore_bonus, magma.sound, HeatCodegen::rich_expr(magma.rich.as_deref()),
+            "quartz::surface::MagmaPockets {{ count: {}, depth: ({:?}, {:?}), size: ({:?}, {:?}), volume: {:?}, rate: {:?}, warning: {:?}, burn: {:?}, drag: {:?}, ore_bonus: {:?}, sound: {:?}, rich: {}, finds: {} }}",
+            magma.count, magma.depth[0], magma.depth[1], magma.size[0], magma.size[1], magma.volume, magma.rate, magma.warning, magma.burn, magma.drag, magma.ore_bonus, magma.sound, HeatCodegen::rich_expr(magma.rich.as_deref()),
             HeatCodegen::finds_expr(magma.finds.as_ref())
         )
     }
@@ -144,6 +145,7 @@ impl GroundCodegen {
                         "rate" => magma.rate = value,
                         "warning" => magma.warning = value,
                         "burn" => magma.burn = value,
+                        "drag" => magma.drag = value,
                         "ore_bonus" => magma.ore_bonus = value,
                         "sound" => magma.sound = value,
                         _ => {}
@@ -173,6 +175,7 @@ impl GroundCodegen {
         let style = match look.style {
             LiquidStyleKind::Clear => "Clear",
             LiquidStyleKind::Molten => "Molten",
+            LiquidStyleKind::Gas => "Gas",
         };
         let rgb = |[red, green, blue, _]: [u8; 4]| format!("[{red}, {green}, {blue}]");
         format!(
@@ -188,7 +191,13 @@ impl GroundCodegen {
         for field in &literal.fields {
             let color = GlowCodegen::read_color(&field.expr);
             match (Self::field_name(&field.member).as_str(), color) {
-                ("style", _) => look.style = if Self::last_segment(&field.expr) == "Molten" { LiquidStyleKind::Molten } else { LiquidStyleKind::Clear },
+                ("style", _) => {
+                    look.style = match Self::last_segment(&field.expr).as_str() {
+                        "Molten" => LiquidStyleKind::Molten,
+                        "Gas" => LiquidStyleKind::Gas,
+                        _ => LiquidStyleKind::Clear,
+                    };
+                }
                 ("shallow", Some(color)) => look.shallow = color,
                 ("deep", Some(color)) => look.deep = color,
                 ("surface", Some(color)) => look.surface = color,
@@ -219,6 +228,7 @@ impl GroundCodegen {
             GroundStyleKind::Grain => "Grain",
             GroundStyleKind::Snow => "Snow",
             GroundStyleKind::Ice => "Ice",
+            GroundStyleKind::Panel => "Panel",
         };
         let [red, green, blue, _] = look.accent;
         let rim = look.rim.map_or_else(String::new, |[red, green, blue, _]| format!(".with_rim([{red}, {green}, {blue}])"));
@@ -238,6 +248,7 @@ impl GroundCodegen {
             "Grain" => GroundStyleKind::Grain,
             "Snow" => GroundStyleKind::Snow,
             "Ice" => GroundStyleKind::Ice,
+            "Panel" => GroundStyleKind::Panel,
             _ => GroundStyleKind::Rock,
         };
         let mut look = GroundLookData { material, style, accent: root.args.get(1).and_then(GlowCodegen::read_color)?, ..GroundLookData::default() };
@@ -292,17 +303,18 @@ impl GroundCodegen {
         let logic = if walker.player { "" } else { ".driven_by_logic()" };
         let jet_keys = if walker.jet_keys.is_empty() { String::new() } else { format!(".with_jet_keys({})", Self::key_list(&walker.jet_keys)) };
         let moves = walker.moves.as_ref().map_or_else(String::new, |moves| format!(".with_moves({})", Self::walker_moves_expr(moves)));
+        let grip = GripCodegen::grip_chain(&walker.grip);
         format!(
-            "quartz::walker::Walker::new(quartz::walker::WalkerSpec {{ speed: {:?}, accel: {:?}, air_control: {:?}, jet: {:?}, jet_fuel: {:?}, jet_refill: {:?}, ceiling: {:?}, dive_depth: {:?} }}){jet_keys}{moves}{logic}",
-            walker.speed, walker.accel, walker.air_control, walker.jet, walker.jet_fuel, walker.jet_refill, walker.ceiling, walker.dive_depth
+            "quartz::walker::Walker::new(quartz::walker::WalkerSpec {{ speed: {:?}, accel: {:?}, air_control: {:?}, jet: {:?}, jet_fuel: {:?}, jet_refill: {:?}, ceiling: {:?}, dive_depth: {:?}, treads: {:?} }}){jet_keys}{moves}{grip}{logic}",
+            walker.speed, walker.accel, walker.air_control, walker.jet, walker.jet_fuel, walker.jet_refill, walker.terrain.ceiling, walker.terrain.dive_depth, walker.terrain.treads
         )
     }
 
     /// A walker's dash and boost; key lists left empty keep the engine's (Q, E and Shift).
     fn walker_moves_expr(moves: &ObjectWalkerMoves) -> String {
         let mut fields = format!(
-            "dash_speed: {:?}, dash_distance: {:?}, dash_cooldown: {:?}, boost_push: {:?}, boost_fuel: {:?}, boost_height: {:?}, boost_time: {:?}, run_speed: {:?}",
-            moves.dash_speed, moves.dash_distance, moves.dash_cooldown, moves.boost_push, moves.boost_fuel, moves.boost_height, moves.boost_time, moves.run_speed
+            "dash_speed: {:?}, dash_distance: {:?}, dash_cooldown: {:?}, boost_push: {:?}, boost_fuel: {:?}, boost_height: {:?}, boost_time: {:?}, run_speed: {:?}, air_dashes: {}",
+            moves.dash_speed, moves.dash_distance, moves.dash_cooldown, moves.boost_push, moves.boost_fuel, moves.boost_height, moves.boost_time, moves.run_speed, moves.air_dashes
         );
         for (name, keys) in [("dash_left", &moves.dash_left), ("dash_right", &moves.dash_right), ("boost", &moves.boost)].into_iter().filter(|(_, keys)| !keys.is_empty()) {
             let _ = write!(fields, ", {name}: {}", Self::key_list(keys));
@@ -323,6 +335,7 @@ impl GroundCodegen {
                 "boost_height" => moves.boost_height = value,
                 "boost_time" => moves.boost_time = value,
                 "run_speed" => moves.run_speed = value,
+                "air_dashes" => moves.air_dashes = Self::whole(value),
                 _ => {}
             }
         }
@@ -353,12 +366,13 @@ impl GroundCodegen {
         });
         let [across, down] = drill.arm;
         format!(
-            "quartz::drill::Drill::new({:?}, {:?}, {:?}).with_rate({:?}).with_arm(({across:?}, {down:?})).with_aim(quartz::drill::DrillAim::{aim}).with_trigger(quartz::drill::DrillTrigger::{trigger}){effect}{}",
+            "quartz::drill::Drill::new({:?}, {:?}, {:?}).with_rate({:?}).with_arm(({across:?}, {down:?})).with_aim(quartz::drill::DrillAim::{aim}).with_trigger(quartz::drill::DrillTrigger::{trigger}){effect}{}{}",
             drill.reach,
             drill.radius,
             drill.power,
             drill.rate,
-            crate::services::codegen_tools::ToolsCodegen::edge_expr(drill.edge.as_ref())
+            crate::services::codegen_tools::ToolsCodegen::edge_expr(drill.edge.as_ref()),
+            crate::services::codegen_tools::ToolsCodegen::extend_expr(&drill.extend)
         )
     }
 
@@ -396,6 +410,7 @@ impl GroundCodegen {
             walker.jet_keys = WreckCodegen::strings(keys);
         }
         walker.moves = methods.iter().find(|method| method.method == "with_moves").and_then(|method| method.args.first()).and_then(Self::read_walker_moves);
+        walker.grip = methods.iter().find(|method| method.method == "with_grip").and_then(|method| method.args.first()).and_then(GripCodegen::read_grip).unwrap_or_default();
         for (name, value) in Self::numbers_of(spec) {
             match name.as_str() {
                 "speed" => walker.speed = value,
@@ -404,8 +419,9 @@ impl GroundCodegen {
                 "jet" => walker.jet = value,
                 "jet_fuel" => walker.jet_fuel = value,
                 "jet_refill" => walker.jet_refill = value,
-                "ceiling" => walker.ceiling = value,
-                "dive_depth" => walker.dive_depth = value,
+                "ceiling" => walker.terrain.ceiling = value,
+                "dive_depth" => walker.terrain.dive_depth = value,
+                "treads" => walker.terrain.treads = value,
                 _ => {}
             }
         }
@@ -427,6 +443,7 @@ impl GroundCodegen {
                 "with_trigger" => (drill.trigger, drill.keys) = Self::read_trigger(first),
                 "with_effect" => drill.effect = first.and_then(|burst| Self::effect_of(burst)),
                 "with_edge" => drill.edge = first.and_then(crate::services::codegen_tools::ToolsCodegen::read_edge),
+                "with_extend" => drill.extend = first.and_then(crate::services::codegen_tools::ToolsCodegen::read_extend).unwrap_or(drill.extend),
                 _ => {}
             }
         }
@@ -613,6 +630,12 @@ impl GroundCodegen {
         colors
     }
 
+    /// A count read from a number literal: whole and at least 0.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a small count, kept at 0 or more")]
+    fn whole(value: f32) -> u32 {
+        value.round().max(0.0) as u32
+    }
+
     /// Every numeric field of a struct literal, by name. Integers read exactly up to 2^24.
     fn numbers_of(literal: &ExprStruct) -> Vec<(String, f32)> {
         literal.fields.iter().filter_map(|field| Some((Self::field_name(&field.member), MotionCodegen::number(&field.expr)?))).collect()
@@ -690,16 +713,34 @@ mod tests {
         assign
     }
 
+    /// LK1-look: builder panels are written and read back as panels.
+    #[test]
+    fn a_panel_ground_look_round_trips_as_panels() {
+        let alloy = GroundLookData { material: "builder alloy".to_owned(), style: GroundStyleKind::Panel, accent: [90, 220, 230, 255], scale: 11.0, ..GroundLookData::default() };
+        let written: Expr = syn::parse_str(&GroundCodegen::ground_look_expr(&alloy)).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(GroundCodegen::read_ground_look("builder alloy".to_owned(), &written).map(|look| look.style), Some(GroundStyleKind::Panel));
+    }
+
+    /// LK1-look: a gas's haze look is written and read back as gas, not as water.
+    #[test]
+    fn a_gas_liquid_look_round_trips_as_gas() {
+        let haze = GroundLiquidLookData { material: "foul gas".to_owned(), style: LiquidStyleKind::Gas, shallow: [120, 170, 60, 255], ripple: [1.5, 12.0], ..GroundLiquidLookData::water() };
+        let written: Expr = syn::parse_str(&GroundCodegen::liquid_look_expr(&haze)).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(GroundCodegen::read_liquid_look("foul gas".to_owned(), &written), Some(haze));
+    }
+
     #[test]
     fn a_mech_its_carrier_its_beacon_and_a_planet_are_written_and_read_back_unchanged() {
         let _lent = ParticleCodegen::lend(&[ParticleEffectAsset::new("dust")]);
         let mut mech = QuartzObjectBlueprint::new("mech".into(), "mech".into());
         (mech.w, mech.h) = (64.0, 64.0);
         let body = ObjectSandBody { size: Some([30.0, 56.0]), step_up: 6.0, grip: 0.7, safe_landing: 200.0, crash_damage: 0.3, hover: 40.0 };
-        let moves = ObjectWalkerMoves { dash_left: vec!["a".into(), "q".into()], dash_distance: 70.0, dash_cooldown: 1.25, boost_push: 280.5, boost_fuel: 0.75, boost_height: 72.5, boost_time: 1.1, run_speed: 380.0, ..ObjectWalkerMoves::default() };
-        let walker = ObjectWalker { speed: 90.0, jet: 400.0, ceiling: 450.0, dive_depth: 120.0, player: false, jet_keys: vec!["w".into()], moves: Some(moves), ..ObjectWalker::default() };
-        let edge = crate::core::tools::DrillEdgeData { grade: 2, hurt: 4.5, knock: 60.0 };
-        let drill = ObjectDrill { reach: 70.0, arm: [16.0, 8.0], aim: DrillAimKind::Target, trigger: DrillTriggerKind::Manual, effect: Some("dust".into()), edge: Some(edge), ..ObjectDrill::default() };
+        let moves = ObjectWalkerMoves { dash_left: vec!["a".into(), "q".into()], dash_distance: 70.0, dash_cooldown: 1.25, boost_push: 280.5, boost_fuel: 0.75, boost_height: 72.5, boost_time: 1.1, run_speed: 380.0, air_dashes: 3, ..ObjectWalkerMoves::default() };
+        let walker = ObjectWalker { speed: 90.0, jet: 400.0, terrain: crate::core::walker_terrain::WalkerTerrainData { ceiling: 450.0, dive_depth: 120.0, treads: 0.6 }, player: false, jet_keys: vec!["w".into()], moves: Some(moves), ..ObjectWalker::default() };
+        let edge = crate::core::tools::DrillEdgeData { grade: 2, hurt: 4.5, knock: 60.0, touch: 2.5 };
+        // C22: a reach-out other than the default goes through the generated code too.
+        let extend = crate::core::tools::DrillExtendData { seconds: 0.2, scale: 1.25 };
+        let drill = ObjectDrill { reach: 70.0, arm: [16.0, 8.0], aim: DrillAimKind::Target, trigger: DrillTriggerKind::Manual, effect: Some("dust".into()), edge: Some(edge), extend, ..ObjectDrill::default() };
         let carrier = ObjectCarrier { craft: "rover".into(), drop_offset: [40.0, -2.0], board_range: 70.0, mend_time: 45.0, deploy_zoom: Some(5.5) };
         let beacon = ObjectBeacon { color: [1, 2, 3, 4], size: 40.0, inset: 90.5, distance_unit: 2.0, hide_while_controlled: false };
         (mech.sand_body, mech.walker, mech.drill, mech.carrier, mech.beacon) = (Some(body.clone()), Some(walker.clone()), Some(drill.clone()), Some(carrier.clone()), Some(beacon.clone()));
@@ -729,7 +770,7 @@ mod tests {
         let lava = MeltRuleData { materials: vec!["glacier ice".into()], reach: 10.5, rate: 0.08, ..MeltRuleData::default() };
         let beam = MeltRuleData { materials: vec!["blue ice".into()], by: HeatSourceKind::Beam, reach: 6.5, rate: 0.75, into: "water".into(), keep: 0.5 };
         let thermal = SurfaceThermalData { melt: vec![flame, lava, beam], freeze: vec![FreezeRuleData { still: [22.5, 38.0], rate: 0.125, ..FreezeRuleData::default() }], budget: 80 };
-        let surface = ObjectSurface { recipe: SurfaceRecipeData { seed: 123_456_789_012, radius: 2048.5, core: 300.0, hills: 12.5, ..SurfaceRecipeData::default() }, cell: 2.0, gravity: 90.0, layer: -10, sun: Some(sun), atmosphere: Some(420.5), fog: Some(240.0), darkness: Some(SurfaceDarknessData { rock_reach: 30.5, air_reach: 175.0, depth: 0.875, ice_tint: Some([18, 40, 78, 255]) }), own: crate::core::ground_kind::SurfaceKindData { glows: vec![GroundGlowData { material: "crystal".into(), glow: crate::core::glow::ObjectGlow { reach: 40.5, color: [120, 220, 240, 255], strength: 0.75, shimmer: false, pulse: 0.0, night: false } }, GroundGlowData { material: "lava".into(), glow: crate::core::glow::ObjectGlow { reach: 90.0, color: [255, 120, 40, 255], strength: 1.0, shimmer: false, pulse: 3.5, night: false } }], ..crate::core::ground_kind::SurfaceKindData::default() }, looks: SurfaceLooksData { ore_looks: vec![GroundOreLookData { material: "iron ore".into(), style: OreStyleKind::Veins, base: [150, 104, 92, 255], light: [214, 200, 196, 255], dark: [84, 46, 40, 255], density: 0.625, size: 3.5, rim: 0.5, glint: [226, 234, 248, 255], glint_rate: 0.75 }, GroundOreLookData { material: "crystal".into(), style: OreStyleKind::Shards, ..GroundOreLookData::default() }], ground_looks: vec![GroundLookData { material: "soil".into(), style: GroundStyleKind::Soil, edge: 0.375, detail: 0.75, scale: 3.5, deepen: 0.125, accent: [140, 110, 80, 255], rim: None, glint: None, glint_rate: 0.0 }, GroundLookData { material: "grass".into(), style: GroundStyleKind::Grass, ..GroundLookData::default() }, GroundLookData { material: "frost rock".into(), style: GroundStyleKind::Rock, rim: Some([230, 240, 250, 255]), ..GroundLookData::default() }, GroundLookData { material: "glacier ice".into(), style: GroundStyleKind::Ice, glint: Some([236, 250, 255, 255]), glint_rate: 0.375, ..GroundLookData::default() }, GroundLookData { material: "packed snow".into(), style: GroundStyleKind::Snow, ..GroundLookData::default() }], liquid_looks: vec![GroundLiquidLookData { clarity: 12.5, ripple: [3.25, 9.0], shallow: [80, 170, 230, 255], ..GroundLiquidLookData::water() }, GroundLiquidLookData { foam_amount: 0.375, shimmer: 0.875, crack: [255, 150, 30, 255], ..GroundLiquidLookData::lava() }] }, heat: SurfaceHeatData { magma: Some(MagmaPocketsData { count: 7, depth: [0.25, 0.7], size: [12.5, 30.0], volume: 2.5, rate: 410.0, warning: 1.75, burn: 22.5, ore_bonus: 0.6, sound: 0.5, rich: Some("magmite".into()), finds: Some(crate::core::ground_heat::PocketFindsData { material: "fire geode".into(), count: [2, 4], size: 1.75 }) }), thermal: Some(thermal), gas_pockets: Some(GasPocketsData { count: 4, depth: [0.4, 0.55], size: [7.5, 12.0], warning: 1.5, push: 240.0, hurt: 5.5, shatter: 3.5, ore_bonus: 0.25, sound: 0.6, rich: Some("frostbloom".into()), materials: GasMaterialsData { fill: "gas ice".into(), burst: "cold vapour".into(), shards: "ice shards".into(), walls: "rime ice".into() } }) }, ..ObjectSurface::default() };
+        let surface = ObjectSurface { recipe: SurfaceRecipeData { seed: 123_456_789_012, radius: 2048.5, core: 300.0, hills: 12.5, ..SurfaceRecipeData::default() }, cell: 2.0, gravity: 90.0, layer: -10, sun: Some(sun), atmosphere: Some(420.5), fog: Some(240.0), darkness: Some(SurfaceDarknessData { rock_reach: 30.5, air_reach: 175.0, depth: 0.875, ice_tint: Some([18, 40, 78, 255]) }), own: crate::core::ground_kind::SurfaceKindData { glows: vec![GroundGlowData { material: "crystal".into(), glow: crate::core::glow::ObjectGlow { reach: 40.5, color: [120, 220, 240, 255], strength: 0.75, shimmer: false, pulse: 0.0, night: false } }, GroundGlowData { material: "lava".into(), glow: crate::core::glow::ObjectGlow { reach: 90.0, color: [255, 120, 40, 255], strength: 1.0, shimmer: false, pulse: 3.5, night: false } }], ..crate::core::ground_kind::SurfaceKindData::default() }, looks: SurfaceLooksData { ore_looks: vec![GroundOreLookData { material: "iron ore".into(), style: OreStyleKind::Veins, base: [150, 104, 92, 255], light: [214, 200, 196, 255], dark: [84, 46, 40, 255], density: 0.625, size: 3.5, rim: 0.5, glint: [226, 234, 248, 255], glint_rate: 0.75 }, GroundOreLookData { material: "crystal".into(), style: OreStyleKind::Shards, ..GroundOreLookData::default() }], ground_looks: vec![GroundLookData { material: "soil".into(), style: GroundStyleKind::Soil, edge: 0.375, detail: 0.75, scale: 3.5, deepen: 0.125, accent: [140, 110, 80, 255], rim: None, glint: None, glint_rate: 0.0 }, GroundLookData { material: "grass".into(), style: GroundStyleKind::Grass, ..GroundLookData::default() }, GroundLookData { material: "frost rock".into(), style: GroundStyleKind::Rock, rim: Some([230, 240, 250, 255]), ..GroundLookData::default() }, GroundLookData { material: "glacier ice".into(), style: GroundStyleKind::Ice, glint: Some([236, 250, 255, 255]), glint_rate: 0.375, ..GroundLookData::default() }, GroundLookData { material: "packed snow".into(), style: GroundStyleKind::Snow, ..GroundLookData::default() }], liquid_looks: vec![GroundLiquidLookData { clarity: 12.5, ripple: [3.25, 9.0], shallow: [80, 170, 230, 255], ..GroundLiquidLookData::water() }, GroundLiquidLookData { foam_amount: 0.375, shimmer: 0.875, crack: [255, 150, 30, 255], ..GroundLiquidLookData::lava() }] }, heat: SurfaceHeatData { magma: Some(MagmaPocketsData { count: 7, depth: [0.25, 0.7], size: [12.5, 30.0], volume: 2.5, rate: 410.0, warning: 1.75, burn: 22.5, drag: 3.5, ore_bonus: 0.6, sound: 0.5, rich: Some("magmite".into()), finds: Some(crate::core::ground_heat::PocketFindsData { material: "fire geode".into(), count: [2, 4], size: 1.75 }) }), thermal: Some(thermal), gas_pockets: Some(GasPocketsData { count: 4, depth: [0.4, 0.55], size: [7.5, 12.0], warning: 1.5, push: 240.0, hurt: 5.5, shatter: 3.5, ore_bonus: 0.25, sound: 0.6, rich: Some("frostbloom".into()), materials: GasMaterialsData { fill: "gas ice".into(), burst: "cold vapour".into(), shards: "ice shards".into(), walls: "rime ice".into() }, ..GasPocketsData::default() }) }, ..ObjectSurface::default() };
         ground.surface = Some(surface.clone());
         let call: syn::Stmt = syn::parse_str(GroundCodegen::canvas_lines(&ground).trim()).expect("a statement");
         let syn::Stmt::Expr(Expr::MethodCall(add), _) = call else { panic!("a call") };

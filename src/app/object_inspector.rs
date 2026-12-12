@@ -49,6 +49,8 @@ impl QuartzForgeApp {
         let effect_names: Vec<String> = self.project_state.manifest.particle_effects.iter().map(|asset| asset.name.clone()).collect();
         let Some(scene) = self.project_state.manifest.scenes.get_mut(scene_index) else { return };
         let canvas = scene.canvas.clone();
+        super::lock_kit_inspector::LockKitFields::lend(ui, scene.lock_kit.as_ref());
+        super::quality_inspector::QualityFields::lend_fees(ui, scene.shipyard.as_ref());
         let Some(blueprint) = scene.objects.get_mut(self.selected_object_index) else {
             ui.label("No object selected.");
             return;
@@ -97,6 +99,7 @@ impl QuartzForgeApp {
     fn system_sections(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint, shaders: &[crate::core::shader_asset::ProjectShaderAsset]) -> bool {
         let mut changed = Fields::section(ui, "Tractor Beam", blueprint.tractor.is_some(), |ui| super::tractor_inspector::TractorFields::body(ui, blueprint, shaders));
         changed |= Fields::section(ui, "Deflector", blueprint.deflector.is_some(), |ui| super::deflector_inspector::DeflectorFields::body(ui, blueprint, shaders));
+        changed |= Fields::section(ui, "Cloak", blueprint.cloak.is_some(), |ui| super::cloak_inspector::CloakFields::body(ui, blueprint));
         changed |= Fields::section(ui, "Tow Line", blueprint.tow.is_some(), |ui| super::tow_inspector::TowFields::body(ui, blueprint));
         changed |= Fields::section(ui, "Beam", blueprint.beam.is_some(), |ui| super::beam_inspector::BeamFields::body(ui, blueprint, shaders));
         changed |= Fields::section(ui, "Landmark", blueprint.landmark.is_some(), |ui| super::landmark_inspector::LandmarkFields::body(ui, blueprint));

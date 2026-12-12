@@ -43,15 +43,17 @@ impl CombatCodegen {
         let gauge = vitals.gauge.as_ref().map_or_else(String::new, |gauge| format!(".with_gauge({})", Self::gauge_expr(gauge)));
         let wreck = vitals.wreck.as_ref().map_or_else(String::new, |wreck| format!(".with_wreck({})", WreckCodegen::expr(wreck)));
         let scatter = if vitals.respawn.scatter > 0.0 { format!(".with_respawn_scatter({:?})", vitals.respawn.scatter) } else { String::new() };
-        let feel = vitals.feel.map_or_else(String::new, |feel| {
+        let feel = vitals.under_fire.feel.map_or_else(String::new, |feel| {
             format!(
                 ".with_feel(quartz::feel::HitFeel {{ shake_per_damage: {:?}, shake_most: {:?}, shake_seconds: {:?}, ruin_hitstop: {}, ruin_shake: {:?}, flash_ticks: {}, flash_color: quartz::Color({}, {}, {}, {}) }})",
                 feel.shake_per_damage, feel.shake_most, feel.shake_seconds, feel.ruin_hitstop, feel.ruin_shake, feel.flash_ticks,
                 feel.flash_color[0], feel.flash_color[1], feel.flash_color[2], feel.flash_color[3]
             )
         });
+        let resist = crate::services::codegen_arsenal::ArsenalCodegen::resist_link(vitals.under_fire.resist.as_ref());
+        let counters = crate::services::codegen_ordnance::OrdnanceCodegen::counters_link(ObjectVitals::counters_of(blueprint));
         format!(
-            "quartz::vitals::Vitals::new({:?}).on_side({}).with_ruin({ruin}).with_shield(quartz::vitals::ShieldSpec {{ max: {:?}, regen: {:?}, delay: {:?} }}){scatter}{effect}{blast}{gauge}{wreck}{feel}",
+            "quartz::vitals::Vitals::new({:?}).on_side({}).with_ruin({ruin}).with_shield(quartz::vitals::ShieldSpec {{ max: {:?}, regen: {:?}, delay: {:?} }}){scatter}{effect}{blast}{gauge}{wreck}{feel}{resist}{counters}",
             vitals.hull, vitals.side, vitals.shield, vitals.shield_regen, vitals.shield_delay
         )
     }
@@ -80,7 +82,8 @@ impl CombatCodegen {
         let [red, green, blue, alpha] = gun.streak.color;
         let impact = gun.impact_effect.as_deref().map_or_else(|| "None".to_owned(), |name| format!("Some({})", Self::burst_expr(name)));
         let muzzles: Vec<String> = gun.muzzles.iter().map(|[x, y]| format!("({x:?}, {y:?})")).collect();
-        let keys = if gun.trigger == GunTriggerKind::Player { ".with_keys(quartz::gun::Gun::default_keys())" } else { "" };
+        let keys = if gun.trigger == GunTriggerKind::Player { ".with_keys(quartz::gun::Gun::default_keys()).with_secondary_keys(quartz::gun::Gun::default_secondary_keys())" } else { "" };
+        let harm = crate::services::codegen_arsenal::ArsenalCodegen::shot_fields(&gun.harm);
         let mount = Self::mount_expr(gun.mount);
         let swap = gun.swap.as_ref().map_or_else(String::new, |swap| {
             let keys = swap.keys.iter().map(|key| format!("quartz::touch_pad::TouchPad::key({key:?})")).collect::<Vec<_>>().join(", ");
@@ -89,7 +92,7 @@ impl CombatCodegen {
         });
         let art = gun.art.as_ref().map_or_else(String::new, |art| format!(".with_art({})", crate::services::codegen_mount_art::MountArtCodegen::expr(art)));
         format!(
-            "quartz::gun::Gun::new(quartz::gun::ShotSpec {{ speed: {:?}, life: {:?}, damage: {:?}, length: {:?}, width: {:?}, color: quartz::Color({red}, {green}, {blue}, {alpha}), falls: {}, impact_effect: {impact} }}, {:?}).with_spread({:?}).with_muzzles(vec![{}]){keys}{mount}{swap}{art}",
+            "quartz::gun::Gun::new(quartz::gun::ShotSpec {{ speed: {:?}, life: {:?}, damage: {:?}, length: {:?}, width: {:?}, color: quartz::Color({red}, {green}, {blue}, {alpha}), falls: {}, impact_effect: {impact}, {harm}..quartz::gun::ShotSpec::default() }}, {:?}).with_spread({:?}).with_muzzles(vec![{}]){keys}{mount}{swap}{art}",
             gun.speed, gun.life, gun.damage, gun.streak.length, gun.streak.width, gun.falls, gun.cooldown, gun.spread, muzzles.join(", ")
         )
     }
@@ -161,7 +164,9 @@ impl CombatCodegen {
                 "with_ruin_blast" => vitals.ruin_blast = crate::services::codegen_blast::BlastCodegen::read(first?),
                 "with_gauge" => vitals.gauge = Self::read_gauge(first?),
                 "with_wreck" => vitals.wreck = WreckCodegen::read(first?),
-                "with_feel" => vitals.feel = Self::read_feel(first?),
+                "with_feel" => vitals.under_fire.feel = Self::read_feel(first?),
+                "with_resist" => vitals.under_fire.resist = crate::services::codegen_arsenal::ArsenalCodegen::read_resist(first?),
+                "with_counters" => vitals.under_fire.counters = first.and_then(crate::services::codegen_ordnance::OrdnanceCodegen::read_counters),
                 "with_respawn_scatter" => vitals.respawn.scatter = first.and_then(MotionCodegen::number).unwrap_or(0.0),
                 _ => {}
             }
@@ -183,6 +188,7 @@ impl CombatCodegen {
                 "with_keys" => gun.trigger = GunTriggerKind::Player,
                 "with_mount" => gun.mount = method.args.first().and_then(Self::read_mount).unwrap_or_default(),
                 "with_art" => gun.art = method.args.first().and_then(crate::services::codegen_mount_art::MountArtCodegen::read),
+                "with_counters" => gun.counters = method.args.first().and_then(crate::services::codegen_ordnance::OrdnanceCodegen::read_counters),
                 "with_swap" => gun.swap.get_or_insert_with(ObjectGunSwap::default).keys = method.args.first().map(crate::services::codegen_beam::BeamCodegen::strings).unwrap_or_default(),
                 "with_arm_names" => Self::read_arm_names(&method.args, gun.swap.get_or_insert_with(ObjectGunSwap::default)),
                 "with_arm_entry" => gun.swap.get_or_insert_with(ObjectGunSwap::default).entries.push(Self::read_arm_entry(&method.args)),
@@ -275,6 +281,9 @@ impl CombatCodegen {
         for field in &shot.fields {
             let name = Self::field_name(&field.member);
             let number = MotionCodegen::number(&field.expr);
+            if crate::services::codegen_arsenal::ArsenalCodegen::read_shot_field(&name, &field.expr, &mut gun.harm) {
+                continue;
+            }
             match (name.as_str(), &field.expr) {
                 ("color", value) => gun.streak.color = Self::color_of(value).unwrap_or(gun.streak.color),
                 ("falls", value) => gun.falls = MotionCodegen::boolean(value).unwrap_or(gun.falls),
@@ -414,6 +423,43 @@ mod tests {
         assign
     }
 
+    /// AR1-b: a gun's tag and status and a hull's resistances are written and read back with the
+    /// values given, not the defaults; a scene's status rules likewise.
+    #[test]
+    fn ar1b_a_guns_harm_and_a_hulls_resistances_are_written_and_read_back_unchanged() {
+        use crate::core::arsenal::{ObjectResist, SceneStatusRules, ShotHarm, ShotStatus, StatusName, TagName};
+        use crate::services::codegen_arsenal::ArsenalCodegen;
+        let mut drone = QuartzObjectBlueprint::new("drone".into(), "drone".into());
+        let resist = ObjectResist { damage: [(TagName::new("Cryo"), 0.6), (TagName::new("Arc"), 0.25)].into_iter().collect(), build: [(StatusName::new("Burning"), 0.5)].into_iter().collect(), steadfast: true };
+        let counters = crate::core::ordnance::CountersSpec { flares: 3, decoys: 1, reach: 240.0, ..crate::core::ordnance::CountersSpec::default() };
+        let vitals = ObjectVitals { hull: 50.0, side: 1, under_fire: crate::core::combat::ObjectUnderFire { feel: None, resist: Some(resist), counters: Some(counters) }, ..ObjectVitals::default() };
+        let gun = ObjectGun { trigger: GunTriggerKind::Player, harm: ShotHarm { tag: Some(TagName::new("Thermal")), status: Some(ShotStatus { kind: StatusName::new("Burning"), build: 45.0, chance: 0.3 }), delivery: crate::core::ordnance::DeliverySpec::Flak(crate::core::ordnance::FlakSpec::default()), pierce: 1, area: Some(crate::core::ordnance::AreaSpec { radius: 30.0, damage: 4.0 }) }, ..ObjectGun::default() };
+        drone.vitals = Some(vitals.clone());
+        drone.gun = Some(gun.clone());
+        let text = CombatCodegen::object_lines(&drone);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(text.contains("default_secondary_keys"), "a player's gun gets the second trigger's keys: {text}");
+        assert_eq!(CombatCodegen::read_vitals(&assignment(lines[0]).right, [0.0, 0.0]), Some(vitals.clone()));
+        assert_eq!(CombatCodegen::read_gun(&assignment(lines[1]).right), Some(gun));
+        let mut older = drone.clone();
+        older.vitals = Some(ObjectVitals { under_fire: crate::core::combat::ObjectUnderFire { counters: None, ..vitals.under_fire.clone() }, ..vitals.clone() });
+        older.gun = Some(ObjectGun { counters: Some(counters), ..ObjectGun::default() });
+        let text = CombatCodegen::object_lines(&older);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(CombatCodegen::read_vitals(&assignment(lines[0]).right, [0.0, 0.0]), Some(vitals), "AR2-b: an older gun's counters are written on the body");
+        assert_eq!(CombatCodegen::read_gun(&assignment(lines[1]).right).and_then(|gun| gun.counters), None, "and not on the gun");
+        let mut rules = SceneStatusRules { threshold: 70.0, decay: 7.5, reaction_cooldown: 0.3, ..SceneStatusRules::forge_default() };
+        rules.statuses[3].lasts = Some(0.9);
+        rules.statuses[0].flow.steadfast = crate::core::status_kit::KitSteadfast::Stagger;
+        rules.reactions[2].effects = vec![crate::core::status_kit::KitEffect::ChainJumps { count: 5, reach: 140.0, share: 0.45 }];
+        rules.reactions[0].name = "Shatter \"#\" with a quote".to_owned();
+        let line = ArsenalCodegen::rules_line(Some(&rules));
+        let statement: syn::Stmt = syn::parse_str(line.trim()).unwrap_or_else(|error| panic!("{error}: {line}"));
+        let syn::Stmt::Expr(Expr::MethodCall(call), _) = statement else { panic!("{line}") };
+        assert_eq!(call.args.first().and_then(ArsenalCodegen::read_rules), Some(rules));
+        assert!(ArsenalCodegen::rules_line(None).is_empty());
+    }
+
     #[test]
     fn a_ships_hull_and_gun_are_written_and_read_back_unchanged() {
         let _lent = ParticleCodegen::lend(&[ParticleEffectAsset::new("blast"), ParticleEffectAsset::new("sparks")]);
@@ -421,7 +467,7 @@ mod tests {
         ship.x = 40.0;
         ship.y = -12.0;
         assert!(CombatCodegen::object_lines(&ship).is_empty());
-        let vitals = ObjectVitals { hull: 80.0, shield: 30.0, shield_regen: 6.5, shield_delay: 2.5, side: 2, ruin: RuinKind::Respawn, respawn: ObjectRespawn { delay: 4.0, at: None, scatter: 6000.0 }, ruin_effect: Some("blast".into()), ruin_blast: Some(crate::core::blast::ObjectBlast { big: 1.3, beat: Some(crate::core::blast::ObjectRuinBeat::default()), ..crate::core::blast::ObjectBlast::default() }), gauge: Some(ObjectGauge { gap: 9.0, size: [50.0, 10.0], frame_color: None, ..ObjectGauge::default() }), wreck: Some(ObjectWreck { pieces: 4, lasts: 8.0, ..ObjectWreck::default() }), feel: Some(crate::core::feel::ObjectHitFeel { ruin_hitstop: 7, shake_most: 9.5, flash_ticks: 4, flash_color: [255, 90, 60, 200], ..crate::core::feel::ObjectHitFeel::default() }) };
+        let vitals = ObjectVitals { hull: 80.0, shield: 30.0, shield_regen: 6.5, shield_delay: 2.5, side: 2, ruin: RuinKind::Respawn, respawn: ObjectRespawn { delay: 4.0, at: None, scatter: 6000.0 }, ruin_effect: Some("blast".into()), ruin_blast: Some(crate::core::blast::ObjectBlast { big: 1.3, beat: Some(crate::core::blast::ObjectRuinBeat::default()), ..crate::core::blast::ObjectBlast::default() }), gauge: Some(ObjectGauge { gap: 9.0, size: [50.0, 10.0], frame_color: None, ..ObjectGauge::default() }), wreck: Some(ObjectWreck { pieces: 4, lasts: 8.0, ..ObjectWreck::default() }), under_fire: crate::core::combat::ObjectUnderFire { feel: Some(crate::core::feel::ObjectHitFeel { ruin_hitstop: 7, shake_most: 9.5, flash_ticks: 4, flash_color: [255, 90, 60, 200], ..crate::core::feel::ObjectHitFeel::default() }), resist: None, counters: None } };
         let gun = ObjectGun { trigger: GunTriggerKind::Manual, cooldown: 0.2, spread: 1.5, muzzles: vec![[-6.0, -10.0], [6.0, -10.0]], damage: 7.0, streak: ShotStreak { color: [1, 2, 3, 4], ..ShotStreak::default() }, mount: GunMountSpec { kind: GunMountKind::Turret, arc: 60.0, turn_rate: 150.0 }, falls: false, impact_effect: Some("sparks".into()), art: Some(crate::core::mount_art::ObjectMountArt { image: "assets/ruins/turret_head.png".into(), pivot: [0.0, -6.0], ..crate::core::mount_art::ObjectMountArt::default() }), ..ObjectGun::default() };
         ship.vitals = Some(vitals.clone());
         ship.gun = Some(gun.clone());

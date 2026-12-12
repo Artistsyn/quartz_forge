@@ -1,5 +1,6 @@
 //! Generated code for a scene's digging tools and the readers that import them back: the lens
-//! table (`canvas.set_lenses(..)` listing `LensKind { .. }`), a drill's edge (`.with_edge(DrillEdge { .. })`)
+//! table (`canvas.set_lenses(..)` listing `LensKind { .. }`), a drill's edge (`.with_edge(DrillEdge { .. })`),
+//! how its bit reaches out (`.with_extend(DrillExtend { .. })`)
 //! and a world kind's fragile finds (`FragileFind { .. }` in its `GroundKind`, a seabed `LooseBed` among them).
 
 use std::fmt::Write as _;
@@ -7,7 +8,7 @@ use std::fmt::Write as _;
 use syn::{Expr, ExprStruct, ItemFn, Stmt};
 
 use crate::core::project::SceneDocument;
-use crate::core::tools::{DigToolKind, DrillEdgeData, FragileFindData, LensWearData, LooseBedData, SceneLens};
+use crate::core::tools::{DigToolKind, DrillEdgeData, DrillExtendData, FragileFindData, LensWearData, LooseBedData, SceneLens};
 use crate::services::codegen_ground_kind::GroundKindCodegen;
 use crate::services::codegen_motion::MotionCodegen;
 
@@ -83,7 +84,7 @@ impl ToolsCodegen {
 
     /// A drill's `.with_edge(..)` call, or nothing when it cuts every ground as before.
     pub fn edge_expr(edge: Option<&DrillEdgeData>) -> String {
-        edge.map_or_else(String::new, |edge| format!(".with_edge(quartz::drill::DrillEdge {{ grade: {}, hurt: {:?}, knock: {:?} }})", edge.grade, edge.hurt, edge.knock))
+        edge.map_or_else(String::new, |edge| format!(".with_edge(quartz::drill::DrillEdge {{ grade: {}, hurt: {:?}, knock: {:?}, touch: {:?} }})", edge.grade, edge.hurt, edge.knock, edge.touch))
     }
 
     /// The edge a generated `DrillEdge { .. }` argument describes.
@@ -96,10 +97,33 @@ impl ToolsCodegen {
                 "grade" => edge.grade = MotionCodegen::number(value)?.clamp(0.0, 255.0) as u8,
                 "hurt" => edge.hurt = MotionCodegen::number(value)?,
                 "knock" => edge.knock = MotionCodegen::number(value)?,
+                "touch" => edge.touch = MotionCodegen::number(value)?,
                 _ => {}
             }
         }
         Some(edge)
+    }
+
+    /// A drill's `.with_extend(..)` call, or nothing at the engine's default reach-out.
+    pub fn extend_expr(extend: &DrillExtendData) -> String {
+        if extend.is_default() {
+            return String::new();
+        }
+        format!(".with_extend(quartz::drill::DrillExtend {{ seconds: {:?}, scale: {:?} }})", extend.seconds, extend.scale)
+    }
+
+    /// The reach-out a generated `DrillExtend { .. }` argument describes.
+    pub fn read_extend(expr: &Expr) -> Option<DrillExtendData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut extend = DrillExtendData::default();
+        for (name, value) in Self::fields(literal) {
+            match name.as_str() {
+                "seconds" => extend.seconds = MotionCodegen::number(value)?,
+                "scale" => extend.scale = MotionCodegen::number(value)?,
+                _ => {}
+            }
+        }
+        Some(extend)
     }
 
     /// `quartz::fragile::FragileFind { .. }` for one fragile find.
@@ -179,12 +203,18 @@ mod tests {
 
     #[test]
     fn a_drill_edge_and_a_fragile_find_are_written_and_read_back_unchanged() {
-        let edge = DrillEdgeData { grade: 2, hurt: 4.5, knock: 60.0 };
+        let edge = DrillEdgeData { grade: 2, hurt: 4.5, knock: 60.0, touch: 4.5 };
         let written = ToolsCodegen::edge_expr(Some(&edge));
         let call: Expr = syn::parse_str(&format!("drill{written}")).unwrap_or_else(|error| panic!("{error}: {written}"));
         let Expr::MethodCall(call) = call else { panic!("{written}") };
         assert_eq!(call.args.first().and_then(ToolsCodegen::read_edge), Some(edge));
         assert!(ToolsCodegen::edge_expr(None).is_empty());
+        let extend = DrillExtendData { seconds: 0.15, scale: 1.3 };
+        let written = ToolsCodegen::extend_expr(&extend);
+        let call: Expr = syn::parse_str(&format!("drill{written}")).unwrap_or_else(|error| panic!("{error}: {written}"));
+        let Expr::MethodCall(call) = call else { panic!("{written}") };
+        assert_eq!(call.args.first().and_then(ToolsCodegen::read_extend), Some(extend), "C22: a drill's reach-out round trips");
+        assert!(ToolsCodegen::extend_expr(&DrillExtendData::default()).is_empty(), "C22: the default is left out");
         for find in [
             FragileFindData { material: "fire geode".into(), intact_by: vec![DigToolKind::Drill, DigToolKind::Scoop], broken_into: Some("slag".into()), whole: Some("fire opal".into()), glow: 6.0, bed: None },
             FragileFindData { material: "frostbloom".into(), intact_by: vec![DigToolKind::HeatBeam, DigToolKind::Beam, DigToolKind::Hit], broken_into: None, whole: None, glow: 0.0, bed: None },

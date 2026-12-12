@@ -5,7 +5,7 @@ use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
 use crate::core::blast::{BlastAirKind, ObjectBlast, ObjectRuinBeat};
-use crate::core::combat::{GaugePlaceKind, GunMountKind, GunTriggerKind, ObjectArmEntry, ObjectGauge, ObjectGun, ObjectGunSwap, ObjectLootDrop, ObjectVitals, ObjectWreck, RuinKind};
+use crate::core::combat::{GaugePlaceKind, GunMountKind, GunTriggerKind, ObjectArmEntry, ObjectGauge, ObjectGun, ObjectGunSwap, ObjectLootDrop, ObjectPartLoot, ObjectVitals, ObjectWreck, RuinKind};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 use crate::core::ship_flight::ObjectDogfight;
 use crate::core::touch_controls::CONTROL_GLYPHS;
@@ -40,7 +40,13 @@ impl CombatFields {
             Self::blast(fields, &mut vitals.ruin_blast);
             Self::gauge(fields, &mut vitals.gauge);
             Self::wreck(fields, &mut vitals.wreck);
-            Self::feel(fields, &mut vitals.feel);
+            let under_fire = &mut vitals.under_fire;
+            super::arsenal_inspector::ArsenalFields::resist(fields, &mut under_fire.resist);
+            if under_fire.counters.is_none() {
+                under_fire.counters = blueprint.gun.as_mut().and_then(|gun| gun.counters.take());
+            }
+            super::ordnance_inspector::OrdnanceFields::counters(fields, &mut under_fire.counters);
+            Self::feel(fields, &mut under_fire.feel);
         })
     }
 
@@ -109,7 +115,7 @@ impl CombatFields {
     }
 
     /// The loot table: one row per drop, each piece scooped becomes one of them.
-    fn loot(fields: &mut Fields<'_>, loot: &mut Vec<ObjectLootDrop>) {
+    pub(crate) fn loot(fields: &mut Fields<'_>, loot: &mut Vec<ObjectLootDrop>) {
         for (index, drop) in loot.iter_mut().enumerate() {
             fields.text(&format!("Loot {}", index + 1), "What a scooped piece loads into a hold as", &mut drop.material);
             fields.ranged("  Weight", "How likely against the other drops; 0 never drops", &mut drop.weight, 0.0..=100.0);
@@ -121,6 +127,7 @@ impl CombatFields {
                 })
                 .inner
             });
+            Self::loot_part(fields, drop);
         }
         fields.custom("", "", |ui| {
             let mut changed = false;
@@ -136,6 +143,43 @@ impl CombatFields {
             });
             changed
         });
+    }
+
+    /// A drop's part or tech blueprint instead of its material (parts by saved name,
+    /// `module:<id>` or `piece:<id>`).
+    fn loot_part(fields: &mut Fields<'_>, drop: &mut ObjectLootDrop) {
+        let mut gives_part = drop.part.is_some();
+        fields.check("  Gives a part", "A part from a pool instead of the material, at a quality tier drawn by the tier odds", &mut gives_part);
+        if gives_part != drop.part.is_some() {
+            drop.part = gives_part.then(|| ObjectPartLoot { pool: Vec::new(), tiers: vec![1.0] });
+        }
+        if let Some(part) = &mut drop.part {
+            let mut pool = part.pool.join(", ");
+            fields.text("  Part pool", "Parts it may be, separated by commas: module:<id> or piece:<id>", &mut pool);
+            let parsed: Vec<String> = pool.split(',').map(str::trim).filter(|name| !name.is_empty()).map(str::to_owned).collect();
+            if parsed != part.pool {
+                part.pool = parsed;
+            }
+            fields.custom("  Tier odds", "A weight per quality tier, the first tier first (Standard, Refined, ...); shown in game as odds", |ui| {
+                ui.horizontal(|ui| {
+                    let mut changed = false;
+                    for weight in &mut part.tiers {
+                        changed |= ui.add(DragValue::new(weight).range(0.0..=100.0).speed(0.05)).changed();
+                    }
+                    if ui.small_button("+").clicked() {
+                        part.tiers.push(0.0);
+                        changed = true;
+                    }
+                    if part.tiers.len() > 1 && ui.small_button("-").clicked() {
+                        part.tiers.pop();
+                        changed = true;
+                    }
+                    changed
+                })
+                .inner
+            });
+        }
+        fields.text("  Tech blueprint", "The part whose tech blueprint it gives instead (module:<id>); empty for none", &mut drop.tech);
     }
 
     pub(super) fn gun(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
@@ -165,6 +209,7 @@ impl CombatFields {
             fields.color("Shot colour", &mut gun.streak.color);
             fields.check("Falls", "Shots bend in gravity as the ship does", &mut gun.falls);
             Self::muzzles(fields, &mut gun.muzzles);
+            super::arsenal_inspector::ArsenalFields::harm(fields, &mut gun.harm);
             Self::effect(fields, "Impact effect", "Particle effect played where a shot hits", &mut gun.impact_effect);
             Self::swap(fields, &mut gun.swap);
             super::beam_inspector::BeamFields::art(fields, &mut gun.art);

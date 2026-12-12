@@ -5,7 +5,8 @@
 use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
-use crate::core::ground_heat::{FreezeRuleData, GasPocketsData, HeatSourceKind, MeltRuleData, PocketFindsData, SurfaceHeatData, SurfaceThermalData};
+use super::glow_inspector::GlowFields;
+use crate::core::ground_heat::{FreezeRuleData, GasLeavesData, GasPocketsData, HeatSourceKind, MeltRuleData, PocketFindsData, SurfaceHeatData, SurfaceThermalData};
 
 /// Draws a surface's thaw and freeze.
 pub(super) struct HeatFields;
@@ -56,6 +57,26 @@ impl HeatFields {
         fields.ranged("Ore bonus", "How much of the ice round a pocket turns to rich ore", &mut gas.ore_bonus, 0.0..=1.0);
         fields.ranged("Sound", "How loud its hiss and burst are", &mut gas.sound, 0.0..=1.0);
         Self::rich(fields, "The material the ice round each pocket holds where the rarest ore would be (empty: that ore)", &mut gas.rich);
+        Self::leaves(fields, &mut gas.leaves);
+    }
+
+    /// What a burst leaves: the good its puffs are, their colour, count, life and light.
+    fn leaves(fields: &mut Fields<'_>, leaves: &mut GasLeavesData) {
+        fields.text("Burst leaves", "The good each puff a burst leaves is, as a hold's scoop takes it by tag", &mut leaves.good);
+        let [red, green, blue] = leaves.color;
+        let mut rgba = [red, green, blue, 255];
+        fields.color("Puff colour", &mut rgba);
+        leaves.color = [rgba[0], rgba[1], rgba[2]];
+        fields.custom("Puffs a burst", "The fewest and most puffs a burst leaves: one for every two cells of its radius between", |ui| {
+            let fewest = ui.add(DragValue::new(&mut leaves.count[0]).range(0..=64)).changed();
+            let most = ui.add(DragValue::new(&mut leaves.count[1]).range(0..=64)).changed();
+            fewest || most
+        });
+        fields.ranged("Puff life", "Seconds a puff lingers before it has thinned away", &mut leaves.life, 0.1..=600.0);
+        GlowFields::rows(fields, &mut leaves.glow);
+        for problem in leaves.problems() {
+            fields.label(&problem, "The gas pocket data has a value a burst cannot leave puffs with");
+        }
     }
 
     /// A magma pocket's rare finds: a material laid in small clumps round its ore shell.

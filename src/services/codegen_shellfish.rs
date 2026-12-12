@@ -8,7 +8,7 @@ use syn::punctuated::Punctuated;
 use syn::{Expr, ExprStruct, Member, Token};
 
 use crate::core::quartz_domain::QuartzObjectBlueprint;
-use crate::core::shellfish::{ObjectExtractor, ObjectShellfish, ShellClampData, ShellGoodsData, ShellRhythmData, ShellRousingData, ShellTraitKind};
+use crate::core::shellfish::{ObjectExtractor, ObjectShellfish, ShellClampData, ShellGoodsData, ShellGrowthData, ShellRhythmData, ShellRousingData, ShellTraitKind};
 use crate::services::codegen_combat::CombatCodegen;
 use crate::services::codegen_motion::MotionCodegen;
 
@@ -32,7 +32,7 @@ impl ShellfishCodegen {
     }
 
     fn shellfish_expr(shellfish: &ObjectShellfish) -> String {
-        let (goods, rhythm, clamp, rousing) = (&shellfish.goods, &shellfish.rhythm, &shellfish.clamp, &shellfish.rousing);
+        let (goods, rhythm, clamp, rousing, growth) = (&shellfish.goods, &shellfish.rhythm, &shellfish.clamp, &shellfish.rousing, &shellfish.growth);
         let pair = |[least, most]: [f32; 2]| format!("({least:?}, {most:?})");
         let traits: Vec<String> = shellfish.traits.iter().filter_map(|kind| Self::TRAITS.iter().find(|(known, _)| known == kind)).map(|(_, name)| format!("quartz::shellfish::ShellTrait::{name}")).collect();
         format!(
@@ -40,7 +40,8 @@ impl ShellfishCodegen {
              rhythm: quartz::shellfish::ShellRhythm {{ open: {}, tell: {:?}, closed: {} }}, \
              clamp: quartz::shellfish::ShellClamp {{ damage: {:?}, stun: {:?}, knock: {:?} }}, \
              rousing: quartz::shellfish::ShellRousing {{ speed: {:?}, chase_reach: {:?}, alarm_radius: {:?}, calm_seconds: {:?}, ram: {:?}, clap_seconds: {:?} }}, \
-             hp: {:?}, regrow_hours: {:?}, reseed_hours: {:?}, traits: vec![{}], reach: {:?}, sting: {:?}, ink_seconds: {:?} }}",
+             hp: {:?}, regrow_hours: {:?}, reseed_hours: {:?}, traits: vec![{}], reach: {:?}, sting: {:?}, ink_seconds: {:?}, \
+             growth: quartz::shellfish::ShellGrowth {{ plate_two_from: {:?}, plate_three_from: {:?}, young: {:?}, trait_chance: {:?} }} }}",
             goods.pearl,
             goods.grit,
             goods.plate,
@@ -62,7 +63,11 @@ impl ShellfishCodegen {
             traits.join(", "),
             shellfish.reach,
             shellfish.sting,
-            shellfish.ink_seconds
+            shellfish.ink_seconds,
+            growth.plate_two_from,
+            growth.plate_three_from,
+            growth.young,
+            growth.trait_chance
         )
     }
 
@@ -81,6 +86,8 @@ impl ShellfishCodegen {
         let pair = |name: &str, default: [f32; 2]| rhythm.and_then(|fields| Self::field(fields, name)).and_then(Self::pair).unwrap_or(default);
         let (rhythm_default, clamp_default, rousing_default) = (defaults.rhythm, defaults.clamp, defaults.rousing);
         let top = Some(written);
+        let growth = inner("growth");
+        let growth_default = defaults.growth;
         Some(ObjectShellfish {
             goods: ShellGoodsData { pearl: text("pearl", &defaults.goods.pearl), grit: text("grit", &defaults.goods.grit), plate: text("plate", &defaults.goods.plate) },
             rhythm: ShellRhythmData { open: pair("open", rhythm_default.open), tell: number(rhythm, "tell", rhythm_default.tell), closed: pair("closed", rhythm_default.closed) },
@@ -100,6 +107,12 @@ impl ShellfishCodegen {
             reach: number(top, "reach", defaults.reach),
             sting: number(top, "sting", defaults.sting),
             ink_seconds: number(top, "ink_seconds", defaults.ink_seconds),
+            growth: ShellGrowthData {
+                plate_two_from: number(growth, "plate_two_from", growth_default.plate_two_from),
+                plate_three_from: number(growth, "plate_three_from", growth_default.plate_three_from),
+                young: number(growth, "young", growth_default.young),
+                trait_chance: number(growth, "trait_chance", growth_default.trait_chance),
+            },
         })
     }
 
@@ -193,6 +206,7 @@ mod tests {
             reach: 16.0,
             sting: 5.0,
             ink_seconds: 3.5,
+            ..ObjectShellfish::default()
         };
         let extractor = ObjectExtractor { reach: 28.5, seconds: 1.75, tier: 2 };
         (den.shellfish, den.extractor) = (Some(shellfish.clone()), Some(extractor));

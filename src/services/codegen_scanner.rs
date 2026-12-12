@@ -23,7 +23,7 @@ impl ScannerCodegen {
         let look = scanner.look.as_ref().map_or_else(|| "quartz::scanner::Scanner::default_look()".to_owned(), |choice| choice.effect_expr(f32_lit));
         let names = |names: &[String]| names.iter().map(|name| format!("{name:?}")).collect::<Vec<String>>().join(", ");
         format!(
-            "    {}.scanner = Some(Box::new(quartz::scanner::Scanner::new({:?}).with_seconds({:?}).with_finds(&[{}]).with_key_names(&[{}]).with_fitted({}).with_heat_sense({:?}).with_look({look}, {colour}, {:?})));\n",
+            "    {}.scanner = Some(Box::new(quartz::scanner::Scanner::new({:?}).with_seconds({:?}).with_finds(&[{}]).with_key_names(&[{}]).with_fitted({}).with_heat_sense({:?}).with_echo_sense({:?}).with_look({look}, {colour}, {:?})));\n",
             blueprint.id,
             scanner.range,
             scanner.seconds,
@@ -31,6 +31,7 @@ impl ScannerCodegen {
             names(&scanner.keys),
             scanner.fitted,
             scanner.heat_sense,
+            scanner.echo_sense,
             scanner.band
         )
     }
@@ -48,6 +49,7 @@ impl ScannerCodegen {
                 ("with_finds", [finds]) => scanner.finds = Self::names(finds),
                 ("with_key_names", [keys]) => scanner.keys = Self::names(keys),
                 ("with_heat_sense", [reach]) => scanner.heat_sense = MotionCodegen::number(reach).unwrap_or(scanner.heat_sense),
+                ("with_echo_sense", [degrees]) => scanner.echo_sense = MotionCodegen::number(degrees).unwrap_or(scanner.echo_sense),
                 ("with_fitted", [Expr::Lit(syn::ExprLit { lit: syn::Lit::Bool(fitted), .. })]) => scanner.fitted = fitted.value,
                 ("with_look", [look, colour, band]) => {
                     scanner.look = ProjectEffectChoice::from_effect_expr(look);
@@ -83,11 +85,23 @@ mod tests {
     fn a_scanner_is_written_and_read_back_unchanged() {
         let mut ship = QuartzObjectBlueprint::new("ship".into(), "player".into());
         assert!(ScannerCodegen::object_lines(&ship).is_empty());
-        let scanner = ObjectScanner { range: 3200.0, seconds: 5.5, fitted: false, keys: vec!["b".into(), "n".into()], finds: vec!["gold ore".into()], color: [1, 2, 3], heat_sense: 175.5, ..ObjectScanner::default() };
+        let scanner = ObjectScanner { range: 3200.0, seconds: 5.5, fitted: false, keys: vec!["b".into(), "n".into()], finds: vec!["gold ore".into()], color: [1, 2, 3], heat_sense: 175.5, echo_sense: 20.0, ..ObjectScanner::default() };
         ship.scanner = Some(scanner.clone());
         let line = ScannerCodegen::object_lines(&ship);
         let statement: syn::Stmt = syn::parse_str(line.trim()).unwrap_or_else(|error| panic!("{error}: {line}"));
         let syn::Stmt::Expr(Expr::Assign(assignment), _) = statement else { panic!("{line}") };
         assert_eq!(ScannerCodegen::read_scanner(&assignment.right), Some(scanner));
+    }
+
+    #[test]
+    fn lk3_generated_scanner_code_writes_the_echo_sense() {
+        let mut ship = QuartzObjectBlueprint::new("ship".into(), "player".into());
+        ship.scanner = Some(ObjectScanner { echo_sense: 20.0, ..ObjectScanner::default() });
+        let line = ScannerCodegen::object_lines(&ship);
+        assert!(line.contains(".with_echo_sense(20.0)"), "{line}");
+        let statement: syn::Stmt = syn::parse_str(line.trim()).unwrap_or_else(|error| panic!("{error}: {line}"));
+        let syn::Stmt::Expr(Expr::Assign(assignment), _) = statement else { panic!("{line}") };
+        let read = ScannerCodegen::read_scanner(&assignment.right).expect("the scanner reads back");
+        assert!((read.echo_sense - 20.0).abs() < 1e-6, "read back {}", read.echo_sense);
     }
 }

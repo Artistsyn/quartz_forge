@@ -34,11 +34,15 @@ impl QuartzForgeApp {
             is_changed
         });
         changed |= Fields::section(ui, "Pause menu", false, |ui| super::touch_inspector::TouchFields::pause(ui, &mut scene.pause));
+        changed |= Fields::section(ui, "Controls help", false, |ui| super::controls_help_inspector::ControlsHelpFields::body(ui, &mut scene.controls_help));
         changed |= Fields::section(ui, "Deep-space decor", false, |ui| super::decor_inspector::DecorFields::body(ui, &mut scene.decor));
         changed |= Fields::section(ui, "Galaxy", false, |ui| super::galaxy_inspector::GalaxyFields::body(ui, &mut scene.galaxy));
+        changed |= Fields::section(ui, "Keys, gear and hazards", false, |ui| super::lock_kit_inspector::LockKitFields::body(ui, &mut scene.lock_kit));
+        super::lock_kit_inspector::LockKitFields::lend(ui, scene.lock_kit.as_ref());
         changed |= Fields::section(ui, "Shipyard", false, |ui| super::shipyard_inspector::ShipyardFields::body(ui, &mut scene.shipyard));
         changed |= Fields::section(ui, "Hostile marks", false, |ui| super::hostile_mark_inspector::HostileMarkFields::body(ui, &mut scene.hostile_mark));
         changed |= Fields::section(ui, "Hyperspace jumps", false, |ui| super::hyperspace_inspector::HyperspaceFields::body(ui, &mut scene.hyperspace_look));
+        changed |= Fields::section(ui, "Statuses and reactions", false, |ui| Fields::grid(ui, "scene_status_rules", |fields| super::arsenal_inspector::ArsenalFields::rules(fields, &mut scene.status_rules)));
         changed |= Fields::section(ui, "Premium", false, |ui| super::premium_inspector::PremiumFields::body(ui, &mut scene.premium));
         changed |= Fields::section(ui, "Lenses", false, |ui| super::tools_inspector::ToolFields::lenses(ui, &mut scene.lenses));
         changed |= Fields::section(ui, "Planet globes", false, |ui| super::planet_globe_inspector::PlanetGlobeFields::body(ui, &mut scene.planet_globe));
@@ -151,6 +155,7 @@ impl QuartzForgeApp {
                 fields.ranged("Hostile reach", "World units round the player a hostile frames the fight from", &mut zoom.hostile_reach, 50.0..=100_000.0);
                 fields.ranged("Fight view", "The least the view shows round the player in a fight, so both ships read clearly", &mut zoom.fight_view, 20.0..=100_000.0);
                 fields.ranged("Frame finds", "Seconds a new find or hazard is framed with the player", &mut zoom.frame_for, 0.0..=30.0);
+                Self::combat_fields(fields, zoom);
             }
             fields.check("Show frame", "Draw the camera's view in the scene view", &mut canvas.show_camera_frame);
             fields.pair("Position", "", (&mut canvas.camera_x, &mut canvas.camera_y), 1.0);
@@ -160,6 +165,21 @@ impl QuartzForgeApp {
             canvas.camera_size_customized = true;
         }
         changed
+    }
+
+    /// The combat framing rows of an attention zoom: on frames fights at the player's zoom, off is the full pull-out.
+    fn combat_fields(fields: &mut Fields<'_>, zoom: &mut crate::core::project::AttentionZoomSpec) {
+        let mut framed = zoom.combat.is_some();
+        fields.check("Frame fights at the player's zoom", "On: the view leans toward threats and eases out a little below the player's zoom. Off: the older full pull-out to the fight view", &mut framed);
+        if framed != zoom.combat.is_some() {
+            zoom.combat = framed.then(crate::core::combat_frame::CombatFrameSpec::default);
+        }
+        let Some(framing) = &mut zoom.combat else { return };
+        fields.ranged("Lead", "Most the view centre leads toward threats, a share of the half-screen", &mut framing.lead, 0.0..=1.0);
+        fields.ranged("Extra zoom out", "Most the view eases out below the player's zoom while a threat is close, a share of the player's level", &mut framing.extra_out, 0.0..=1.0);
+        fields.ranged("Ease", "Seconds the extra zoom-out and the lead ease in and out", &mut framing.ease, 0.0..=10.0);
+        fields.ranged("Settle", "Seconds a lower need must last before the view comes back in (no pumping between threats)", &mut framing.settle, 0.0..=10.0);
+        fields.ranged("Banner", "Seconds the HOSTILES banner shows at the start of a fight", &mut framing.banner, 0.0..=10.0);
     }
 
     /// An object picker, with the option to target every object with a tag.

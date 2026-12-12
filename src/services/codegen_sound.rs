@@ -2,10 +2,12 @@
 //! the reader that imports it back, so cues and music survive the round trip. Files are written
 //! as paths under the project (relative), never the build machine's folder, so a phone finds them.
 
+use std::fmt::Write as _;
+
 use syn::punctuated::Punctuated;
 use syn::{Expr, ExprMethodCall, ItemFn, Lit, Stmt, Token};
 
-use crate::core::sound_bank::{MusicContextData, SoundBankData, SoundCueData};
+use crate::core::sound_bank::{LoopThrottleData, MusicContextData, SoundBankData, SoundCueData};
 use crate::services::codegen::f32_lit;
 use crate::services::codegen_motion::MotionCodegen;
 
@@ -48,6 +50,17 @@ impl SoundCodegen {
         }
         if cue.looping {
             expr.push_str(".looping(true)");
+        }
+        if !cue.throttle.is_default() {
+            let throttle = &cue.throttle;
+            let _ = write!(
+                expr,
+                ".throttle(quartz::LoopThrottle::new({}, {}, {}).with_rest_gain({}))",
+                f32_lit(throttle.idle_gain),
+                f32_lit(throttle.idle_pitch),
+                f32_lit(throttle.ease),
+                f32_lit(throttle.rest_gain)
+            );
         }
         expr
     }
@@ -114,10 +127,28 @@ impl SoundCodegen {
                 "bus" => cue.bus = Self::read_bus(arg).unwrap_or(cue.bus),
                 "cap" => cue.cap = MotionCodegen::number(arg).map_or(0, Self::whole),
                 "looping" => cue.looping = matches!(arg, Expr::Lit(written) if matches!(&written.lit, Lit::Bool(on) if on.value)),
+                "throttle" => cue.throttle = Self::read_throttle(arg),
                 _ => {}
             }
         }
         cue
+    }
+
+    /// `LoopThrottle::new(idle_gain, idle_pitch, ease).with_rest_gain(rest_gain)`, each value left
+    /// unread kept at the data's default.
+    fn read_throttle(expr: &Expr) -> LoopThrottleData {
+        let mut throttle = LoopThrottleData::default();
+        let links = Self::chain(expr);
+        for link in &links {
+            if link.method == "with_rest_gain" {
+                throttle.rest_gain = link.args.first().and_then(MotionCodegen::number).unwrap_or(throttle.rest_gain);
+            }
+        }
+        let root = links.first().map_or(expr, |first| &*first.receiver);
+        let Expr::Call(call) = root else { return throttle };
+        let values: Vec<Option<f32>> = call.args.iter().map(MotionCodegen::number).collect();
+        let at = |index: usize, fallback: f32| values.get(index).copied().flatten().unwrap_or(fallback);
+        LoopThrottleData { idle_gain: at(0, throttle.idle_gain), idle_pitch: at(1, throttle.idle_pitch), ease: at(2, throttle.ease), ..throttle }
     }
 
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a voice cap, clamped to u16 first")]
@@ -173,8 +204,8 @@ mod tests {
     fn bank() -> SoundBankData {
         let mut bank = SoundBankData::default();
         bank.music.crossfade = 2.5;
-        bank.cues.insert("shot".into(), SoundCueData { files: vec!["assets/audio/sfx/shot_1.flac".into(), "assets/audio/sfx/shot_2.flac".into()], volume: 0.8, pitch: 1.1, jitter: 0.07, bus: "effects".into(), cap: 4, looping: false });
-        bank.cues.insert("thrust".into(), SoundCueData { files: vec!["assets/audio/sfx/thrust.flac".into()], volume: 0.6, pitch: 1.0, jitter: 0.0, bus: "effects".into(), cap: 0, looping: true });
+        bank.cues.insert("shot".into(), SoundCueData { files: vec!["assets/audio/sfx/shot_1.flac".into(), "assets/audio/sfx/shot_2.flac".into()], volume: 0.8, pitch: 1.1, jitter: 0.07, bus: "effects".into(), cap: 4, looping: false, throttle: LoopThrottleData::default() });
+        bank.cues.insert("thrust".into(), SoundCueData { files: vec!["assets/audio/sfx/thrust.flac".into()], volume: 0.6, pitch: 1.0, jitter: 0.0, bus: "effects".into(), cap: 0, looping: true, throttle: LoopThrottleData { idle_gain: 0.2, idle_pitch: 0.75, ease: 0.5, rest_gain: 0.04 } });
         bank.cues.insert("ui_tap".into(), SoundCueData { files: vec!["assets/audio/ui/tap.flac".into()], bus: "ui".into(), ..SoundCueData::default() });
         bank.music.contexts.insert("space".into(), MusicContextData { file: "assets/audio/music/space.ogg".into(), volume: 0.6 });
         bank

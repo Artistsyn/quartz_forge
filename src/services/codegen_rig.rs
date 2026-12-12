@@ -6,7 +6,7 @@ use std::fmt::Write as _;
 use syn::{Expr, ExprReference};
 
 use crate::core::quartz_domain::QuartzObjectBlueprint;
-use crate::core::rig::{ObjectMiningRig, ObjectRigBay};
+use crate::core::rig::{ObjectMiningRig, ObjectRigBay, RigKitData};
 use crate::services::codegen_combat::CombatCodegen;
 use crate::services::codegen_motion::MotionCodegen;
 
@@ -28,22 +28,23 @@ impl RigCodegen {
         if let Some(rig) = &blueprint.mining_rig {
             let _ = writeln!(
                 lines,
-                "    {}.mining_rig = Some(Box::new(quartz::rig::MiningRig::new({:?}, {:?}, {}).with_reach({:?}).with_setup_seconds({:?}).with_claim_color({}, {}, {}).with_claim_tint({:?}).with_claim_motes({}).with_claim_field({:?}, {:?}).with_claim_flow({:?}).with_claim_sparks({:?})));",
+                "    {}.mining_rig = Some(Box::new(quartz::rig::MiningRig::new({:?}, {:?}, {}).with_reach({:?}).with_setup_seconds({:?}).with_claim_color({}, {}, {}).with_claim_tint({:?}).with_claim_motes({}).with_claim_field({:?}, {:?}).with_claim_flow({:?}).with_claim_sparks({:?}){}));",
                 blueprint.id,
                 rig.rate,
                 rig.efficiency,
                 rig.storage,
                 rig.reach,
                 rig.setup_seconds,
-                rig.claim_color[0],
-                rig.claim_color[1],
-                rig.claim_color[2],
-                rig.claim_tint,
-                rig.claim_motes,
-                rig.claim_field,
-                rig.claim_edge,
-                rig.claim_flow,
-                rig.claim_sparks
+                rig.claim.color[0],
+                rig.claim.color[1],
+                rig.claim.color[2],
+                rig.claim.tint,
+                rig.claim.motes,
+                rig.claim.field,
+                rig.claim.edge,
+                rig.claim.flow,
+                rig.claim.sparks,
+                Self::kit_chain(&rig.kit)
             );
         }
         lines
@@ -67,6 +68,14 @@ impl RigCodegen {
         Some(bay)
     }
 
+    /// The kit tuning's builder calls, only where it is not the default kit's.
+    fn kit_chain(kit: &RigKitData) -> String {
+        if kit.is_default() {
+            return String::new();
+        }
+        format!(".with_spent({:?}).with_catch_up({}).with_reach_spare({:?})", kit.spent, kit.catch_up, kit.reach_spare)
+    }
+
     /// The rig a generated `mining_rig = Some(Box::new(..))` right-hand side describes.
     pub fn read_mining_rig(expr: &Expr) -> Option<ObjectMiningRig> {
         let Expr::Call(some) = expr else { return None };
@@ -80,17 +89,20 @@ impl RigCodegen {
             match method.method.to_string().as_str() {
                 "with_reach" => rig.reach = number.unwrap_or(rig.reach),
                 "with_setup_seconds" => rig.setup_seconds = number.unwrap_or(rig.setup_seconds),
-                "with_claim_color" => rig.claim_color = Self::color(&method.args).unwrap_or(rig.claim_color),
-                "with_claim_tint" => rig.claim_tint = number.unwrap_or(rig.claim_tint),
-                "with_claim_motes" => rig.claim_motes = number.map_or(rig.claim_motes, Self::count),
+                "with_claim_color" => rig.claim.color = Self::color(&method.args).unwrap_or(rig.claim.color),
+                "with_claim_tint" => rig.claim.tint = number.unwrap_or(rig.claim.tint),
+                "with_claim_motes" => rig.claim.motes = number.map_or(rig.claim.motes, Self::count),
                 "with_claim_field" => {
                     let numbers: Vec<f32> = method.args.iter().filter_map(MotionCodegen::number).collect();
                     if let [field, edge] = numbers.as_slice() {
-                        (rig.claim_field, rig.claim_edge) = (*field, *edge);
+                        (rig.claim.field, rig.claim.edge) = (*field, *edge);
                     }
                 }
-                "with_claim_flow" => rig.claim_flow = number.unwrap_or(rig.claim_flow),
-                "with_claim_sparks" => rig.claim_sparks = number.unwrap_or(rig.claim_sparks),
+                "with_claim_flow" => rig.claim.flow = number.unwrap_or(rig.claim.flow),
+                "with_claim_sparks" => rig.claim.sparks = number.unwrap_or(rig.claim.sparks),
+                "with_spent" => rig.kit.spent = method.args.first().and_then(Self::words).unwrap_or_default(),
+                "with_catch_up" => rig.kit.catch_up = number.map_or(rig.kit.catch_up, Self::count),
+                "with_reach_spare" => rig.kit.reach_spare = number.unwrap_or(rig.kit.reach_spare),
                 _ => {}
             }
         }
@@ -131,7 +143,7 @@ mod tests {
         let mut ship = QuartzObjectBlueprint::new("ship".into(), "player".into());
         assert!(RigCodegen::object_lines(&ship).is_empty());
         let bay = ObjectRigBay { template: "mining_rig".into(), kits: 2, keys: vec!["j".into(), "k".into()], storage_bonus: 40 };
-        let rig = ObjectMiningRig { rate: 0.8, efficiency: 5.0, storage: 150, reach: 200.0, setup_seconds: 2.5, claim_color: [120, 220, 255], claim_tint: 0.45, claim_motes: 6, claim_field: 0.8, claim_edge: 0.25, claim_flow: 7.5, claim_sparks: 3.5 };
+        let rig = ObjectMiningRig { rate: 0.8, efficiency: 5.0, storage: 150, reach: 200.0, setup_seconds: 2.5, claim: crate::core::rig::RigClaimData { color: [120, 220, 255], tint: 0.45, motes: 6, field: 0.8, edge: 0.25, flow: 7.5, sparks: 3.5 }, ..ObjectMiningRig::default() };
         ship.rig_bay = Some(bay.clone());
         ship.mining_rig = Some(rig.clone());
         let lines = RigCodegen::object_lines(&ship);

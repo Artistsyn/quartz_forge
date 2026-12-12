@@ -6,7 +6,7 @@ use eframe::egui;
 
 use super::fields::Fields;
 use crate::core::quartz_domain::QuartzObjectBlueprint;
-use crate::core::shellfish::{ObjectExtractor, ObjectShellfish, ShellTraitKind};
+use crate::core::shellfish::{ObjectExtractor, ObjectShellfish, ShellGrowthData, ShellTraitKind};
 
 pub(super) struct ShellfishFields;
 
@@ -64,6 +64,14 @@ impl ShellfishFields {
         fields.ranged("Reach", "How far its snap and sting reach past its shell, world units", &mut shellfish.reach, 0.0..=200.0);
         fields.ranged("Sting", "Damage of a sting", &mut shellfish.sting, 0.0..=200.0);
         fields.ranged("Ink seconds", "How long its ink cloud lasts", &mut shellfish.ink_seconds, 0.0..=30.0);
+        Self::growth(fields, &mut shellfish.growth);
+    }
+
+    fn growth(fields: &mut Fields<'_>, growth: &mut ShellGrowthData) {
+        fields.ranged("Two plate from", "From this size a kill leaves two shell plate (one below it)", &mut growth.plate_two_from, 0.1..=10.0);
+        fields.ranged("Three plate from", "From this size a kill leaves three shell plate", &mut growth.plate_three_from, 0.1..=10.0);
+        fields.ranged("Young size", "A young one's size, grown on a dead one's spot", &mut growth.young, 0.1..=10.0);
+        fields.ranged("Trait chance", "The chance each trait of the pool is picked for a species (one is always picked)", &mut growth.trait_chance, 0.0..=1.0);
     }
 
     fn rousing(fields: &mut Fields<'_>, shellfish: &mut ObjectShellfish) {

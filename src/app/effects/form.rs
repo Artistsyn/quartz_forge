@@ -14,6 +14,7 @@ impl EffectForm {
         let mut changed = Fields::section(ui, "Release", true, |ui| Self::release(ui, asset));
         changed |= Fields::section(ui, "Start area", false, |ui| Self::area(ui, asset));
         changed |= Fields::section(ui, "Flight", true, |ui| Self::flight(ui, asset));
+        changed |= Fields::section(ui, "Air", !asset.air.is_still(), |ui| Self::air(ui, asset));
         changed |= Fields::section(ui, "Look", true, |ui| Self::look(ui, asset));
         changed |= Fields::section(ui, "Over life", !asset.look.keys.is_empty(), |ui| Self::life_keys(ui, &mut asset.look));
         changed
@@ -107,6 +108,17 @@ impl EffectForm {
             fields.ranged("Drag", "How fast particles lose speed, per second", &mut motion.drag, 0.0..=10.0);
             fields.pair_of("Spin", "Turn rate range, degrees a second", &mut motion.spin, 2.0);
             fields.ranged("Follow", "1 carries particles along with a moving object; 0 leaves them behind as a trail", &mut motion.follow, 0.0..=1.0);
+        })
+    }
+
+    /// The air particles drift on after launch: wind, its gusts, and eddies that curl smoke.
+    fn air(ui: &mut egui::Ui, asset: &mut ParticleEffectAsset) -> bool {
+        let air = &mut asset.air;
+        Fields::grid(ui, "effect_air", |fields| {
+            fields.pair_of("Wind", "Steady wind, scene pixels a second (x right, y down); turns with the view like the launch", &mut air.wind, 0.5);
+            fields.ranged("Gust", "How far the wind swings either side of steady over its gusts", &mut air.gust, 0.0..=1.0);
+            fields.ranged("Eddies", "How far eddies carry a particle each second of its life, scene pixels (0: none)", &mut air.curl, 0.0..=200.0);
+            fields.ranged("Eddy size", "The size of the eddies, scene pixels", &mut air.curl_size, 0.0..=400.0);
         })
     }
 

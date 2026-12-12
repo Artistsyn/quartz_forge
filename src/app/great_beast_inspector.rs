@@ -2,10 +2,14 @@
 //! the palette rule, then each slot (weak point, mirrored, its piece options) and each kit piece
 //! (picture, abilities, tags), with the combos and poses (`quartz::great_beast`). The slot joints,
 //! traits, combos and poses are edited as the plan's JSON below, which is applied when it reads.
+//! An apex hide's ask (`hide_needs`) is picked like a vault's approach lock, from the lock kit.
 
 use eframe::egui;
 
 use super::fields::Fields;
+use super::lock_kit_inspector::LockKitFields;
+use super::vault_inspector::VaultFields;
+use crate::core::vault::{LockData, LockKindData};
 use crate::core::great_beast::{BeastAttackKind, BeastDrawing, BeastPattern, ObjectBeastLoot, ObjectGreatBeast};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 
@@ -13,6 +17,12 @@ pub(super) struct GreatBeastFields;
 
 impl GreatBeastFields {
     const PATTERNS: [(BeastPattern, &'static str); 4] = [(BeastPattern::Plain, "plain"), (BeastPattern::Bands, "bands"), (BeastPattern::Spots, "spots"), (BeastPattern::Stripes, "stripes")];
+    const HIDE_NEEDS: [(Option<LockKindData>, &'static str); 4] = [
+        (None, "None (every hit gets through)"),
+        (Some(LockKindData::Gear), "Gear (a gear stat at a value or more)"),
+        (Some(LockKindData::Door), "Door (a lit key)"),
+        (Some(LockKindData::Fissure), "Fissure (a family's first kill)"),
+    ];
 
     /// The section's body. True when anything changed.
     pub(super) fn body(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
@@ -78,24 +88,56 @@ impl GreatBeastFields {
     fn fight(ui: &mut egui::Ui, plan: &mut ObjectGreatBeast) -> bool {
         Fields::grid(ui, "object_great_beast_fight", |fields| {
             let fight = &mut plan.fight;
-            fields.pair_of("Hide armour", "Least and most share of a hit hide lets through (a piece's armour picks within)", &mut fight.hide, 0.01);
+            fields.pair_of("Hide armour", "Least and most share of a hit hide lets through (a piece's armour picks within)", &mut fight.hide.armour, 0.01);
+            Self::hide_needs(fields, &mut fight.hide.needs);
             fields.pair_of("Plate armour", "Least and most share of a hit a plate lets through", &mut fight.plates, 0.01);
             fields.pair_of("Weak armour", "Least and most share of a hit a weak point lets through (above 1 takes more)", &mut fight.weak, 0.01);
             fields.ranged("Part hull", "Share of the body's hull a plate or weak point holds before it breaks", &mut fight.part_hull, 0.01..=1.0);
             fields.ranged("Stagger", "Seconds a broken weak point staggers it, armour open", &mut fight.stagger, 0.0..=6.0);
-            fields.text("Card kicker", "The line under its name on the arrival card and the boss bar", &mut fight.kicker);
+            fields.text("Card kicker", "The line under its name on the arrival card and the boss bar", &mut fight.arrival.kicker);
             fields.number("Leash", "World units from the player past which the fight is left and it heals", &mut fight.leash, 50.0);
             fields.text("Sac gas", "The gas a burst sac lets out (its puffs carry it as a tag)", &mut fight.puff);
-            let mut music = fight.music.join(", ");
+            let mut music = fight.arrival.music.join(", ");
             fields.text("Fight music", "Music contexts tried in the fight, first first (comma separated)", &mut music);
-            fight.music = Self::names(&music);
+            fight.arrival.music = Self::names(&music);
             let mut phases = fight.phases.iter().map(f32::to_string).collect::<Vec<_>>().join(", ");
             fields.text("Phase marks", "Hull shares where each later phase starts, highest first", &mut phases);
             fight.phases = Self::names(&phases).iter().filter_map(|mark| mark.parse().ok()).collect();
             let mut loot = fight.loot.iter().map(|share| format!("{} x{}", share.material, share.units)).collect::<Vec<_>>().join(", ");
             fields.text("Loot", "Exact loot its remains hold: material xUnits, comma separated", &mut loot);
+            fields.custom("Finds", "One drawn at its death: a part or a tech blueprint; each weight is its chance out of 1", |ui| {
+                ui.label(format!("{:.0}% chance of a find", fight.finds.iter().map(|find| find.weight).sum::<f32>() * 100.0));
+                false
+            });
+            super::combat_inspector::CombatFields::loot(fields, &mut fight.finds);
             fight.loot = Self::names(&loot).iter().filter_map(|share| share.rsplit_once(" x").and_then(|(material, units)| Some(ObjectBeastLoot { material: material.trim().to_owned(), units: units.parse().ok()? }))).collect();
         })
+    }
+
+    /// An apex hide's ask: a hit from gear short of it deals nothing, and the boss bar says what
+    /// it needs. Keys and gear stats are picked from the scene's lock kit.
+    fn hide_needs(fields: &mut Fields<'_>, needs: &mut Option<LockData>) {
+        let kit = LockKitFields::lent(fields.ui);
+        let mut kind = needs.as_ref().map(|lock| lock.lock);
+        fields.custom("Hide needs", "An apex hide: what the attacker's gear must bring before any hit gets through (None: an ordinary hide)", |ui| VaultFields::pick(ui, ("beast_hide_needs", 0), &mut kind, &Self::HIDE_NEEDS));
+        match (kind, needs.as_mut()) {
+            (None, _) => *needs = None,
+            (Some(kind), Some(lock)) => lock.lock = kind,
+            (Some(kind), None) => *needs = Some(LockData { lock: kind, ..LockData::default() }),
+        }
+        let Some(lock) = needs.as_mut() else { return };
+        match lock.lock {
+            LockKindData::Gear => {
+                let stats: Vec<String> = kit.gear.iter().map(|stat| stat.name.clone()).collect();
+                fields.custom("Needs stat", "The scene kit's gear stat the hide asks for", |ui| LockKitFields::pick_name(ui, ("beast_hide_stat", 0), &mut lock.stat, &stats));
+                fields.number("Needs value", "The stat it asks at least: a cutter grade, a share for a guard", &mut lock.value, 0.01);
+            }
+            LockKindData::Door => {
+                let keys: Vec<String> = kit.keys.iter().map(|key| key.name.clone()).collect();
+                fields.custom("Needs key", "The lit key whose holder's hits get through", |ui| LockKitFields::pick_name(ui, ("beast_hide_key", 0), &mut lock.key, &keys));
+            }
+            LockKindData::Fissure => fields.text("Needs family", "The family whose first kill lets hits through", &mut lock.family),
+        }
     }
 
     /// How it hunts: heal while fleeing, how far from home it follows, seconds between attacks,
@@ -216,6 +258,30 @@ mod tests {
         GreatBeastFields::allow(&mut patterns, BeastPattern::Plain, false);
         assert_eq!(patterns, vec![BeastPattern::Spots]);
         assert_eq!(GreatBeastFields::names(" storm, ,crest "), vec!["storm".to_owned(), "crest".to_owned()]);
+    }
+
+    /// LK3-b: the hide-needs row draws headless for no ask and for each kind of ask, and drawing
+    /// changes none of them.
+    #[test]
+    fn lk3_b_the_hide_needs_row_draws_for_every_kind_and_changes_nothing_by_drawing() {
+        let asks = [
+            None,
+            Some(LockData { lock: LockKindData::Gear, stat: "grade".into(), value: 4.0, ..LockData::default() }),
+            Some(LockData { lock: LockKindData::Door, key: "violet".into(), ..LockData::default() }),
+            Some(LockData { lock: LockKindData::Fissure, family: "stormkite".into(), ..LockData::default() }),
+        ];
+        let context = egui::Context::default();
+        for ask in asks {
+            let mut plan = ObjectGreatBeast::default();
+            plan.fight.hide.needs = ask.clone();
+            let mut frame = context.run_ui(egui::RawInput::default(), |root| {
+                egui::CentralPanel::default().show(root, |ui| {
+                    assert!(!GreatBeastFields::fight(ui, &mut plan), "drawing alone changes nothing: {ask:?}");
+                });
+            });
+            frame.textures_delta.clear();
+            assert_eq!(plan.fight.hide.needs, ask);
+        }
     }
 
     #[test]

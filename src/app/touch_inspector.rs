@@ -204,9 +204,9 @@ impl TouchFields {
             fields.color("Colour", &mut button.color);
             fields.text("Picture", "Image file drawn as the button (brighter while held), project-relative; empty draws a disc in the colour", &mut button.image);
             fields.text("Icon", &format!("A glass disc with this icon when there is no picture: {}", CONTROL_GLYPHS.join(", ")), &mut button.icon);
-            let mut is_context = button.when == TouchButtonSpec::WHENS[1];
-            fields.check("Only in context", "Shown only while its keys would do something (dock, land, deploy, board), with a word saying what", &mut is_context);
-            let when = TouchButtonSpec::WHENS[usize::from(is_context)];
+            let mut when = TouchButtonSpec::WHENS.into_iter().find(|name| *name == button.when).unwrap_or(TouchButtonSpec::WHENS[0]);
+            let options = TouchButtonSpec::WHENS.map(|name| (name, name));
+            fields.choice("Shown", "always; context: only while its keys would do something (dock, land, deploy, board), with a word saying what; secondary: only while the flown design has secondary batteries (a second-fire button)", &mut when, &options);
             if button.when != when {
                 when.clone_into(&mut button.when);
             }

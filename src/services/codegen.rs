@@ -375,10 +375,11 @@ pub fn scene_camera_lines(scene: &crate::core::project::SceneDocument) -> String
     }
     if let Some(zoom) = cam.attention_zoom {
         inner.push_str(&format!(
-            "        cam.set_attention_zoom(Some(quartz::attention_zoom::AttentionZoom::new({}, {}, {})));\n",
+            "        cam.set_attention_zoom(Some(quartz::attention_zoom::AttentionZoom::new({}, {}, {}){}));\n",
             f32_lit(zoom.hostile_reach),
             f32_lit(zoom.fight_view),
-            f32_lit(zoom.frame_for)
+            f32_lit(zoom.frame_for),
+            crate::services::codegen_combat_frame::CombatFrameCodegen::suffix(zoom.combat)
         ));
     }
     let frame = &scene.canvas;
@@ -651,6 +652,7 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
     out.push_str("pub fn setup_scene(canvas: &mut Canvas) {\n");
     out.push_str(&scene_plugin_register_lines(scene));
     out.push_str(&scene_setup_physics_lines(scene));
+    out.push_str(&crate::services::codegen_lock_kit::LockKitCodegen::scene_line(scene));
     out.push_str(&crate::services::codegen_sound::SoundCodegen::setup_lines(&state.manifest.sounds));
 
     for obj in &scene.objects {
@@ -717,6 +719,7 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
         out.push_str(&crate::services::codegen_ground::GroundCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_tractor::TractorCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_deflector::DeflectorCodegen::object_lines(obj));
+        out.push_str(&crate::services::codegen_cloak::CloakCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_tow::TowCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_beam::BeamCodegen::object_lines(obj));
         out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::object_lines(obj));
@@ -803,11 +806,13 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
     out.push_str(&scene_camera_lines(scene));
     out.push_str(&crate::services::codegen_touch::TouchCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_touch::TouchCodegen::pause_lines(scene));
+    out.push_str(&crate::services::codegen_controls_help::ControlsHelpCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_decor::DecorCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_galaxy::GalaxyCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_shipyard::ShipyardCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_hostile_mark::HostileMarkCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_hyperspace::HyperspaceCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_arsenal::ArsenalCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_premium::PremiumCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_tools::ToolsCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_planet_globe::PlanetGlobeCodegen::scene_lines(scene));
@@ -1039,6 +1044,7 @@ pub fn object_registration_body(object: &crate::core::quartz_domain::QuartzObjec
     out.push_str(&crate::services::codegen_ground::GroundCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_tractor::TractorCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_deflector::DeflectorCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_cloak::CloakCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_tow::TowCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_beam::BeamCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::object_lines(object));
@@ -1165,6 +1171,7 @@ pub fn object_build_body(object: &crate::core::quartz_domain::QuartzObjectBluepr
     out.push_str(&crate::services::codegen_ground::GroundCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_tractor::TractorCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_deflector::DeflectorCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_cloak::CloakCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_tow::TowCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_beam::BeamCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::object_lines(object));
@@ -1305,6 +1312,7 @@ pub fn spawn_template_body(object: &crate::core::quartz_domain::QuartzObjectBlue
     out.push_str(&crate::services::codegen_ground::GroundCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_tractor::TractorCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_deflector::DeflectorCodegen::object_lines(object));
+    out.push_str(&crate::services::codegen_cloak::CloakCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_tow::TowCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_beam::BeamCodegen::object_lines(object));
     out.push_str(&crate::services::codegen_landmark::LandmarkCodegen::object_lines(object));

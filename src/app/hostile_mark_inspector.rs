@@ -48,6 +48,15 @@ impl HostileMarkFields {
             if let Some(arrows) = edge.as_mut() {
                 fields.number("Arrow size", "Virtual screen units across", &mut arrows.size, 1.0);
                 fields.number("Arrow reach", "World units from the player within which one off screen is pointed out", &mut arrows.reach, 10.0);
+                fields.ranged("Touch scale", "How many times larger the arrows are while touch controls show", &mut arrows.touch_scale, 0.5..=4.0);
+                let mut shows_distance = arrows.distance_unit.is_some();
+                fields.check("Show distance", "A distance under each arrow", &mut shows_distance);
+                if shows_distance != arrows.distance_unit.is_some() {
+                    arrows.distance_unit = shows_distance.then_some(1.0);
+                }
+                if let Some(unit) = &mut arrows.distance_unit {
+                    fields.number("Distance unit", "World units per shown distance unit under the arrow", unit, 0.1);
+                }
             }
         });
         if on != edge.is_some() {

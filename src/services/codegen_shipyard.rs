@@ -9,11 +9,14 @@ use std::fmt::Write as _;
 use syn::{Expr, ExprMethodCall, ExprStruct, ItemFn, Member, Stmt};
 
 use crate::core::project::SceneDocument;
-use crate::core::shipyard::{SceneDriveTier, SceneShipArt, SceneShipBlueprint, SceneShipCost, SceneShipFit, SceneShipModule, SceneShipPiece, SceneShipPlaced, SceneShipSlots, SceneShipWeapon, SceneShipyard, SceneTheme};
+use crate::core::arsenal::{BatteryFit, TriggerGroupKind};
+use crate::services::codegen_arsenal::ArsenalCodegen;
+use crate::core::shipyard::{SceneDriveTier, SceneShipArt, SceneShipBlueprint, SceneShipCost, SceneShipFit, SceneShipGuard, SceneShipModule, SceneShipPiece, SceneShipPlaced, SceneShipSlots, SceneShipWeapon, SceneShipyard, SceneTheme};
 use crate::core::combat::ObjectGun;
 use crate::services::codegen_combat::CombatCodegen;
 use crate::services::codegen_landmark::LandmarkCodegen;
 use crate::services::codegen_motion::MotionCodegen;
+use crate::services::codegen_quality::QualityCodegen;
 
 /// Writes and reads shipyard code.
 pub struct ShipyardCodegen;
@@ -38,7 +41,7 @@ impl ShipyardCodegen {
             out
         });
         let counted = yard.frames_counted.map_or_else(String::new, |most| format!(".with_frames_counted(Some({most}))"));
-        let drives = Self::drive_tiers_expr(&yard.drive_tiers);
+        let drives = format!("{}{}", Self::drive_tiers_expr(&yard.drive_tiers), QualityCodegen::catalogue_links(&yard.economy));
         let fits: String = yard.fits.iter().map(Self::fit_line).collect();
         let tiers = yard.tiers.iter().map(|frame| format!("({}, {})", frame[0], frame[1])).collect::<Vec<_>>().join(", ");
         let outline = yard.outline.map_or_else(|| "None".to_owned(), |[red, green, blue]| format!("Some([{red}, {green}, {blue}])"));
@@ -66,7 +69,7 @@ impl ShipyardCodegen {
     }
 
     /// Each stored theme unlock name and the `ThemeUnlock` variant it is written as.
-    const THEME_UNLOCKS: [(&'static str, &'static str); 4] = [("free", "Free"), ("credits", "Credits"), ("achievement", "Achievement"), ("premium", "Premium")];
+    const THEME_UNLOCKS: [(&'static str, &'static str); 5] = [("free", "Free"), ("credits", "Credits"), ("achievement", "Achievement"), ("premium", "Premium"), ("tech", "Tech")];
 
     /// The themes in a written list of `ShipTheme::new(..).with_unlock(..)` calls.
     fn read_themes(themes: Option<&Expr>) -> Vec<SceneTheme> {
@@ -119,6 +122,9 @@ impl ShipyardCodegen {
             parts.iter().fold(String::new(), |mut out, placed| {
                 let mirrored = if placed.mirrored { "mirrored_" } else { "" };
                 let _ = write!(out, ".with_{mirrored}{layer}({:?}, ({}, {}), quartz::shipyard::Facing::{})", placed.part, placed.at[0], placed.at[1], Self::variant(&placed.facing));
+                if let Some(group) = placed.group {
+                    let _ = write!(out, ".with_module_group(quartz::gun::TriggerGroup::{group:?})");
+                }
                 out
             })
         };
@@ -146,7 +152,18 @@ impl ShipyardCodegen {
         let Expr::Tuple(grid) = root.args.iter().nth(1)? else { return None };
         let sides: Vec<u8> = grid.elems.iter().filter_map(MotionCodegen::number).map(|side| side.clamp(1.0, 255.0) as u8).collect();
         let placed = |layer: &str| links.iter().filter_map(|link| Self::read_placed(link, layer)).collect();
-        Some(SceneShipFit { ship: String::new(), name, grid: <[u8; 2]>::try_from(sides).ok()?, structure: placed("piece"), modules: placed("module") })
+        let mut modules: Vec<SceneShipPlaced> = Vec::new();
+        for link in &links {
+            if let Some(module) = Self::read_placed(link, "module") {
+                modules.push(module);
+            } else if link.method == "with_module_group" {
+                let secondary = link.args.first().is_some_and(|group| matches!(group, Expr::Path(path) if path.path.segments.last().is_some_and(|last| last.ident == "Secondary")));
+                if let Some(last) = modules.last_mut() {
+                    last.group = Some(if secondary { TriggerGroupKind::Secondary } else { TriggerGroupKind::Primary });
+                }
+            }
+        }
+        Some(SceneShipFit { ship: String::new(), name, grid: <[u8; 2]>::try_from(sides).ok()?, structure: placed("piece"), modules })
     }
 
     /// The designs in a written list of `ShipDesign::new(..)` chains.
@@ -167,7 +184,7 @@ impl ShipyardCodegen {
         let args: Vec<&Expr> = link.args.iter().collect();
         let [part, Expr::Tuple(at), Expr::Path(facing)] = args.as_slice() else { return None };
         let cells: Vec<i32> = at.elems.iter().filter_map(MotionCodegen::number).map(|cell| cell as i32).collect();
-        Some(SceneShipPlaced { part: LandmarkCodegen::words(part)?, at: <[i32; 2]>::try_from(cells).ok()?, facing: facing.path.segments.last()?.ident.to_string().to_lowercase(), mirrored })
+        Some(SceneShipPlaced { part: LandmarkCodegen::words(part)?, at: <[i32; 2]>::try_from(cells).ok()?, facing: facing.path.segments.last()?.ident.to_string().to_lowercase(), mirrored, group: None })
     }
 
     fn piece_expr(piece: &SceneShipPiece) -> String {
@@ -184,8 +201,10 @@ impl ShipyardCodegen {
         let facings = if facings.is_empty() { String::new() } else { format!(".with_facings(&[{}])", facings.join(", ")) };
         let nozzles: Vec<String> = piece.nozzles.iter().map(|[across, down, width]| format!("quartz::engine_flame::EngineNozzle {{ at: ({across:?}, {down:?}), width: {width:?} }}")).collect();
         let nozzles = if nozzles.is_empty() { String::new() } else { format!(".with_nozzles(&[{}])", nozzles.join(", ")) };
+        let shares: Vec<String> = piece.guard.shares().into_iter().map(|(hazard, share)| format!("({hazard:?}, {share:?})")).collect();
+        let guard = if shares.is_empty() { String::new() } else { format!(".with_guard(quartz::hazard::Guard::of(&[{}]))", shares.join(", ")) };
         format!(
-            "quartz::shipyard::PieceSpec::new({:?}, quartz::shipyard::PieceKind::{}, ({}, {})).with_mass({:?}).with_hull({:?}){slots}{joins}{facings}{nozzles}{}{}{}",
+            "quartz::shipyard::PieceSpec::new({:?}, quartz::shipyard::PieceKind::{}, ({}, {})).with_mass({:?}).with_hull({:?}){slots}{joins}{facings}{nozzles}{guard}{}{}{}",
             piece.id,
             Self::variant(&piece.kind),
             piece.cells[0],
@@ -254,8 +273,9 @@ impl ShipyardCodegen {
     fn weapon_expr(weapon: &SceneShipWeapon) -> String {
         let [red, green, blue, alpha] = weapon.streak.color;
         format!(
-            ".with_weapon(quartz::gun::Weapon::new(quartz::gun::ShotSpec {{ speed: {:?}, life: {:?}, damage: {:?}, length: {:?}, width: {:?}, color: quartz::Color({red}, {green}, {blue}, {alpha}), falls: {}, impact_effect: None }}, {:?}).with_spread({:?}))",
-            weapon.speed, weapon.life, weapon.damage, weapon.streak.length, weapon.streak.width, weapon.falls, weapon.cooldown, weapon.spread
+            ".with_weapon(quartz::gun::Weapon::new(quartz::gun::ShotSpec {{ speed: {:?}, life: {:?}, damage: {:?}, length: {:?}, width: {:?}, color: quartz::Color({red}, {green}, {blue}, {alpha}), falls: {}, impact_effect: None, {}..quartz::gun::ShotSpec::default() }}, {:?}).with_spread({:?}){})",
+            weapon.speed, weapon.life, weapon.damage, weapon.streak.length, weapon.streak.width, weapon.falls,
+            ArsenalCodegen::shot_fields(&weapon.harm), weapon.cooldown, weapon.spread, ArsenalCodegen::weapon_links(&weapon.fit)
         )
     }
 
@@ -269,13 +289,17 @@ impl ShipyardCodegen {
         let mut gun = ObjectGun { speed: defaults.speed, life: defaults.life, damage: defaults.damage, streak: defaults.streak, falls: defaults.falls, ..ObjectGun::default() };
         CombatCodegen::read_shot(shot, &mut gun);
         let spread = links.iter().find(|link| link.method == "with_spread").and_then(|link| link.args.first()).and_then(MotionCodegen::number).unwrap_or(defaults.spread);
-        Some(SceneShipWeapon { cooldown: MotionCodegen::number(cooldown)?, spread, speed: gun.speed, life: gun.life, damage: gun.damage, streak: gun.streak, falls: gun.falls })
+        let mut fit = BatteryFit::default();
+        for link in &links {
+            ArsenalCodegen::read_weapon_link(link, &mut fit);
+        }
+        Some(SceneShipWeapon { cooldown: MotionCodegen::number(cooldown)?, spread, speed: gun.speed, life: gun.life, damage: gun.damage, streak: gun.streak, falls: gun.falls, harm: gun.harm, fit })
     }
 
     /// `.with_unlock(ThemeUnlock::..)` and `.with_reskin_of(..)`, each only when not the default.
     fn blueprint_expr(blueprint: &SceneShipBlueprint) -> String {
         let mut written = String::new();
-        if blueprint.unlock != "free" && SceneShipyard::THEME_UNLOCKS.contains(&blueprint.unlock.as_str()) {
+        if blueprint.unlock != "free" && SceneShipyard::PART_UNLOCKS.contains(&blueprint.unlock.as_str()) {
             let _ = write!(written, ".with_unlock(quartz::shipyard::ThemeUnlock::{})", Self::unlock_variant(&blueprint.unlock));
         }
         if !blueprint.reskin_of.is_empty() {
@@ -360,7 +384,7 @@ impl ShipyardCodegen {
         let scale = Self::field(written, "scale").and_then(MotionCodegen::number).unwrap_or(1.0);
         let (_, links) = CombatCodegen::chain(Self::field(written, "catalogue")?)?;
         let first_argument = |method: &'static str| links.iter().filter(move |link| link.method == method).filter_map(|link| link.args.first());
-        let mut yard = SceneShipyard { cell: pixels, scale, pieces: first_argument("with_piece").filter_map(Self::read_piece).collect(), modules: first_argument("with_module").filter_map(Self::read_module).collect(), fits: Vec::new(), tiers: Self::read_tiers(Self::field(written, "tiers")), outline: Self::read_outline(Self::field(written, "outline")), themes: Self::read_themes(Self::field(written, "themes")), samples: Self::read_samples(Self::field(written, "samples")), retired: Self::read_retired(&links), frames_counted: Self::read_frames_counted(&links), drive_tiers: Self::read_drive_tiers(&links) };
+        let mut yard = SceneShipyard { cell: pixels, scale, pieces: first_argument("with_piece").filter_map(Self::read_piece).collect(), modules: first_argument("with_module").filter_map(Self::read_module).collect(), fits: Vec::new(), tiers: Self::read_tiers(Self::field(written, "tiers")), outline: Self::read_outline(Self::field(written, "outline")), themes: Self::read_themes(Self::field(written, "themes")), samples: Self::read_samples(Self::field(written, "samples")), retired: Self::read_retired(&links), frames_counted: Self::read_frames_counted(&links), drive_tiers: Self::read_drive_tiers(&links), economy: QualityCodegen::read(&links) };
         Self::read_art(Self::field(written, "art"), &mut yard);
         Some(yard)
     }
@@ -411,7 +435,23 @@ impl ShipyardCodegen {
         frames.iter().filter_map(Self::read_cells).collect()
     }
 
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "cells are small whole counts")]
+    /// A generated `Guard::of(&[(hazard, share), ..])`, or older code's `Guard { heat, pressure, burst }`.
+    fn read_guard(written: &Expr) -> SceneShipGuard {
+        if let Expr::Struct(older) = written {
+            let share = |name: &str| Self::field(older, name).and_then(MotionCodegen::number).unwrap_or(0.0);
+            return SceneShipGuard::of(&[("heat", share("heat")), ("pressure", share("pressure")), ("burst", share("burst"))]);
+        }
+        let Expr::Call(call) = written else { return SceneShipGuard::default() };
+        let Some(Expr::Reference(listed)) = call.args.first() else { return SceneShipGuard::default() };
+        let Expr::Array(pairs) = &*listed.expr else { return SceneShipGuard::default() };
+        let shares = pairs.elems.iter().filter_map(|pair| {
+            let Expr::Tuple(pair) = pair else { return None };
+            let mut parts = pair.elems.iter();
+            Some((LandmarkCodegen::words(parts.next()?)?, MotionCodegen::number(parts.next()?)?))
+        });
+        SceneShipGuard { shares: shares.collect() }
+    }
+
     fn read_cells(expr: &Expr) -> Option<[u8; 2]> {
         let Expr::Tuple(cells) = expr else { return None };
         let sides: Vec<u8> = cells.elems.iter().filter_map(MotionCodegen::number).map(|side| side.clamp(0.0, 255.0) as u8).collect();
@@ -435,6 +475,7 @@ impl ShipyardCodegen {
                 ("with_cost", [cost]) => piece.trade.cost = Self::read_cost(cost).unwrap_or_default(),
                 ("with_unlock" | "with_reskin_of", [_]) => Self::read_blueprint_link(link, &mut piece.trade.blueprint),
                 ("with_tier", [_]) => piece.trade.tier = Self::read_tier(link),
+                ("with_guard", [guard]) => piece.guard = Self::read_guard(guard),
                 _ => {}
             }
         }
@@ -548,29 +589,30 @@ mod tests {
         let mut manifest = ProjectManifest::new("yard".into());
         let mut scene = manifest.make_scene("main".into(), SceneKind::Game);
         let art = |art: &str, normal: &str, mask: &str| SceneShipArt { art: art.into(), normal: normal.into(), mask: mask.into() };
-        let cockpit = SceneShipPiece { id: "cockpit".into(), kind: "cockpit".into(), cells: [2, 2], mass: 3.0, hull: 20.0, trade: SceneShipTrade { cost: SceneShipCost { credits: 80, ..SceneShipCost::default() }, tier: 2, ..SceneShipTrade::default() }, pictures: art("assets/parts/cockpit.png", "assets/parts/cockpit_n.png", ""), ..SceneShipPiece::default() };
+        let cockpit = SceneShipPiece { id: "cockpit".into(), kind: "cockpit".into(), cells: [2, 2], mass: 3.0, hull: 20.0, trade: SceneShipTrade { cost: SceneShipCost { credits: 80, ..SceneShipCost::default() }, tier: 2, ..SceneShipTrade::default() }, pictures: art("assets/parts/cockpit.png", "assets/parts/cockpit_n.png", ""), guard: SceneShipGuard::of(&[("heat", 0.25), ("pressure", 0.5), ("burst", 0.0), ("frost", 0.75)]), ..SceneShipPiece::default() };
         let slots = vec![SceneShipSlots { kind: "engine".into(), from: [0, 0], to: [1, 1] }, SceneShipSlots { kind: "weapon".into(), from: [1, 0], to: [1, 0] }];
         let mount = SceneShipPiece { id: "mount".into(), kind: "engine_mount".into(), cells: [2, 2], mass: 1.5, hull: 5.0, slots, joins: [true, false, false, true], facings: vec!["up".into(), "left".into()], nozzles: vec![[0.5, 1.875, 0.625], [1.5, 2.0, 0.25]], ..SceneShipPiece::default() };
         let tank = SceneShipModule { id: "tank".into(), kind: "fuel_tank".into(), cells: [1, 2], mass: 1.5, tank: 10.0, shield: 5.0, hold: 4, power: -1.0, ..SceneShipModule::default() };
         let cost = SceneShipCost { credits: 120, materials: [("raider gun".to_owned(), 1), ("scrap".to_owned(), 4)].into() };
         let blueprint = SceneShipBlueprint { unlock: "premium".into(), reskin_of: "cannon".into() };
-        let weapon = SceneShipWeapon { cooldown: 0.75, spread: 1.5, speed: 640.0, life: 2.0, damage: 28.0, streak: crate::core::combat::ShotStreak { length: 16.0, width: 3.0, color: [255, 120, 60, 255] }, falls: false };
+        let weapon = SceneShipWeapon { cooldown: 0.75, spread: 1.5, speed: 640.0, life: 2.0, damage: 28.0, streak: crate::core::combat::ShotStreak { length: 16.0, width: 3.0, color: [255, 120, 60, 255] }, falls: false, harm: crate::core::arsenal::ShotHarm { tag: Some(crate::core::arsenal::TagName::new("Cryo")), status: Some(crate::core::arsenal::ShotStatus { kind: crate::core::arsenal::StatusName::new("Chilled"), build: 30.0, chance: 0.75 }), delivery: crate::core::ordnance::DeliverySpec::Missile(crate::core::ordnance::GuidanceSpec { seeker: crate::core::ordnance::SeekerKind::Lock, ..crate::core::ordnance::GuidanceSpec::default() }), pierce: 1, area: Some(crate::core::ordnance::AreaSpec { radius: 40.0, damage: 5.0 }) }, fit: BatteryFit { mount: Some(crate::core::combat::GunMountSpec { kind: crate::core::combat::GunMountKind::Turret, arc: 60.0, turn_rate: 200.0 }), group: TriggerGroupKind::Secondary, aim: crate::core::arsenal::AimKind::Defence, heat_per_shot: 6.0, heat_vent: 18.0, ammo: Some(crate::core::ordnance::AmmoSpec { rack: 3, reload: 2.0 }) } };
         let gun = SceneShipModule { id: "gun".into(), kind: "gun".into(), output: 2.5, weapon: Some(weapon), trade: SceneShipTrade { cost, blueprint, tier: 3, drive: Some(2) }, pictures: art("assets/parts/gun.png", "", "assets/parts/gun_m.png"), ..SceneShipModule::default() };
         let fit = SceneShipFit {
             ship: "player".into(),
             name: "Starter".into(),
             grid: [12, 12],
-            structure: vec![SceneShipPlaced { part: "cockpit".into(), at: [4, 1], facing: "up".into(), mirrored: false }, SceneShipPlaced { part: "mount".into(), at: [4, 5], facing: "left".into(), mirrored: true }],
-            modules: vec![SceneShipPlaced { part: "tank".into(), at: [4, 5], facing: "left".into(), mirrored: true }],
+            structure: vec![SceneShipPlaced { part: "cockpit".into(), at: [4, 1], facing: "up".into(), mirrored: false, group: None }, SceneShipPlaced { part: "mount".into(), at: [4, 5], facing: "left".into(), mirrored: true, group: None }],
+            modules: vec![SceneShipPlaced { part: "tank".into(), at: [4, 5], facing: "left".into(), mirrored: true, group: None }, SceneShipPlaced { part: "gun".into(), at: [2, 2], facing: "up".into(), mirrored: false, group: Some(TriggerGroupKind::Secondary) }],
         };
         let themes = vec![
             SceneTheme { id: "factory".into(), name: "Factory".into(), primary: [121, 133, 121], secondary: [107, 137, 137], trim: [76, 150, 150], lights: [120, 220, 255], unlock: "free".into() },
             SceneTheme { id: "ember".into(), name: "Ember".into(), primary: [200, 70, 40], secondary: [60, 40, 30], trim: [250, 200, 90], lights: [255, 120, 60], unlock: "premium".into() },
         ];
         let sample = SceneShipFit { ship: String::new(), name: "Dart".into(), structure: vec![fit.structure[0].clone()], ..fit.clone() };
-        let yard = SceneShipyard { cell: 8, scale: 1.25, pieces: vec![cockpit, mount], modules: vec![tank, gun], fits: vec![fit], tiers: vec![[12, 12], [16, 14]], outline: Some([5, 6, 7]), themes, samples: vec![sample], retired: [("hull_bay".to_owned(), "mount".to_owned()), ("old_gun".to_owned(), String::new())].into(), frames_counted: Some(2), drive_tiers: vec![SceneDriveTier { cruise: 1000.0, boost_cap: 1350.0, accel: 1.0, turn: 1.0 }, SceneDriveTier { cruise: 1300.0, boost_cap: 1750.0, accel: 1.2, turn: 1.1 }] };
+        let yard = SceneShipyard { cell: 8, scale: 1.25, pieces: vec![cockpit, mount], modules: vec![tank, gun], fits: vec![fit], tiers: vec![[12, 12], [16, 14]], outline: Some([5, 6, 7]), themes, samples: vec![sample], retired: [("hull_bay".to_owned(), "mount".to_owned()), ("old_gun".to_owned(), String::new())].into(), frames_counted: Some(2), drive_tiers: vec![SceneDriveTier { cruise: 1000.0, boost_cap: 1350.0, accel: 1.0, turn: 1.0 }, SceneDriveTier { cruise: 1300.0, boost_cap: 1750.0, accel: 1.2, turn: 1.1 }], economy: quartz_project::part_quality::SceneYardEconomy::default() };
         scene.shipyard = Some(yard.clone());
         let line = ShipyardCodegen::scene_lines(&scene);
+        assert!(line.contains(".with_guard(quartz::hazard::Guard::of(&[(\"burst\", 0.0), (\"frost\", 0.75), (\"heat\", 0.25), (\"pressure\", 0.5)]))"), "a guard is written by the kit's hazard names: {line}");
         let func: ItemFn = syn::parse_str(&format!("fn setup(canvas: &mut Canvas) {{\n{line}}}")).unwrap_or_else(|error| panic!("{error}: {line}"));
         assert_eq!(ShipyardCodegen::read(&func), Some(yard), "{line}");
         scene.shipyard = None;
@@ -578,5 +620,18 @@ mod tests {
         let older: Expr = syn::parse_str("quartz::shipyard::PieceSpec::new(\"hold\", quartz::shipyard::PieceKind::Hull, (4, 4)).with_slots(quartz::shipyard::SlotKind::Bay, (1, 1), (2, 2))").unwrap();
         let read = ShipyardCodegen::read_piece(&older).map(|piece| piece.slots);
         assert_eq!(read, Some(vec![SceneShipSlots { kind: "internal".into(), from: [1, 1], to: [2, 2] }]), "older code's bay slots read as internal");
+    }
+
+    #[test]
+    fn ar3f_a_tech_blueprint_part_is_written_and_read_back() {
+        let mut manifest = ProjectManifest::new("yard".into());
+        let mut scene = manifest.make_scene("main".into(), SceneKind::Game);
+        let beam = SceneShipModule { id: "cryo_beam".into(), kind: "gun".into(), cells: [1, 1], mass: 1.0, trade: SceneShipTrade { blueprint: SceneShipBlueprint { unlock: "tech".into(), reskin_of: String::new() }, ..SceneShipTrade::default() }, ..SceneShipModule::default() };
+        let yard = SceneShipyard { modules: vec![beam], ..SceneShipyard::default() };
+        scene.shipyard = Some(yard.clone());
+        let line = ShipyardCodegen::scene_lines(&scene);
+        assert!(line.contains(".with_unlock(quartz::shipyard::ThemeUnlock::Tech)"), "written as the engine's Tech unlock: {line}");
+        let func: ItemFn = syn::parse_str(&format!("fn setup(canvas: &mut Canvas) {{\n{line}}}")).unwrap_or_else(|error| panic!("{error}: {line}"));
+        assert_eq!(ShipyardCodegen::read(&func), Some(yard), "{line}");
     }
 }

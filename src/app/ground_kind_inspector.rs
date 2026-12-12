@@ -57,8 +57,10 @@ impl GroundKindFields {
             fields.custom("Flow spread", "Liquids and gases: cells sideways it may flow in one step", |ui| ui.add(DragValue::new(&mut material.spread)).changed());
             fields.ranged("Grip", "How well feet and hulls hold on it: 1 ordinary ground, 0.2 slick ice (walkers push and hulls brake that much less)", &mut material.feel.grip, 0.0..=1.5);
             fields.ranged("Light", "How far daylight, lamps and glows pass into it, times ordinary rock's: clear ice about 3", &mut material.feel.light, 1.0..=6.0);
+            fields.ranged("Corrosion", "Hull a second it eats from a body standing wholly in it (an acid gas or pool), less what the hazard's guard keeps off; it wears a walker's joints by the same share. 0 none", &mut material.feel.corrosion, 0.0..=100.0);
             fields.check("Hand only", "Lies in seams no rig can follow: rigs are never offered it, the scan marks it (hand only)", &mut material.take.hand_only);
             fields.check("No rig", "Rigs are never offered it, but outposts may gather it (a world's signature)", &mut material.take.no_rig);
+            fields.check("Unbreakable", "Builder ground: no tool of any grade, blast, boss call, burrower or melt removes it; digging it says TOOL INEFFECTIVE", &mut material.take.unbreakable);
             Self::lifetime(fields, material);
             fields.custom("", "Remove this material (anything naming it then fails the project check)", |ui| Self::pressed(ui, "Remove material", || gone = Some(index)));
         }

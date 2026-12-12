@@ -203,6 +203,7 @@ pub fn build_scene_source(state: &EditorProjectState, scene_index: usize) -> Str
     // Plugin registrations FIRST — dispatch to an unregistered plugin no-ops.
     out.push_str(&codegen::scene_plugin_register_lines(scene));
     out.push_str(&codegen::scene_setup_physics_lines(scene));
+    out.push_str(&crate::services::codegen_lock_kit::LockKitCodegen::scene_line(scene));
 
     // Phase 1: build all local objects (does NOT call canvas.add_game_object yet so that
     // setup_runtime statements can reference the locals without use-after-move errors).

@@ -2,21 +2,22 @@
 //! the structure pieces (kind, cells, mass, hull, cost, the slot blocks each opens, pictures) and
 //! the modules that fit those slots (kind, cells, numbers, cost, pictures); the themes a player
 //! may own to paint ships with; sample designs the builder offers as templates; and retired
-//! parts with what replaces each in older saved designs.
+//! parts with what replaces each in older saved designs; then the yard fee table and the part
+//! quality kit (`quality_inspector`).
 
 use std::collections::BTreeMap;
 
 use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
-use crate::core::shipyard::{SceneShipArt, SceneShipBlueprint, SceneShipCost, SceneShipFit, SceneShipModule, SceneShipPiece, SceneShipPlaced, SceneShipSlots, SceneShipWeapon, SceneShipyard, SceneTheme};
+use crate::core::shipyard::{SceneShipArt, SceneShipBlueprint, SceneShipCost, SceneShipFit, SceneShipGuard, SceneShipModule, SceneShipPiece, SceneShipPlaced, SceneShipSlots, SceneShipWeapon, SceneShipyard, SceneTheme};
 
 pub(super) struct ShipyardFields;
 
 /// Labels of a list's buttons: removing one entry, adding another.
-struct ListLabels {
-    remove: &'static str,
-    add: &'static str,
+pub(super) struct ListLabels {
+    pub(super) remove: &'static str,
+    pub(super) add: &'static str,
 }
 
 impl ShipyardFields {
@@ -62,6 +63,7 @@ impl ShipyardFields {
             yard.retired = listed.into_iter().collect();
             changed = true;
         }
+        changed |= super::quality_inspector::QualityFields::body(ui, &mut yard.economy);
         for problem in yard.problems() {
             ui.colored_label(egui::Color32::from_rgb(230, 170, 90), problem);
         }
@@ -70,7 +72,7 @@ impl ShipyardFields {
 
     /// Each entry of `items` through `edit` with a remove button, and an add button making
     /// `fresh(count)`.
-    fn edit_list<T>(ui: &mut egui::Ui, items: &mut Vec<T>, labels: &ListLabels, mut edit: impl FnMut(&mut egui::Ui, usize, &mut T) -> bool, fresh: impl Fn(usize) -> T) -> bool {
+    pub(super) fn edit_list<T>(ui: &mut egui::Ui, items: &mut Vec<T>, labels: &ListLabels, mut edit: impl FnMut(&mut egui::Ui, usize, &mut T) -> bool, fresh: impl Fn(usize) -> T) -> bool {
         let mut changed = false;
         let mut removed = None;
         for (index, item) in items.iter_mut().enumerate() {
@@ -98,6 +100,7 @@ impl ShipyardFields {
             fields.custom("Cells", "Cells across and down, facing up", |ui| Self::pair(ui, &mut piece.cells, 1));
             fields.ranged("Mass", "Its weight: heavier ships push and turn slower", &mut piece.mass, 0.01..=1000.0);
             fields.ranged("Hull", "Hull points it adds", &mut piece.hull, 0.0..=10_000.0);
+            Self::guard(fields, &mut piece.guard);
             fields.custom("Joins", "The sides (facing up) a ship holds together by: a wing by its root, a mount by its front", |ui| Self::sides(ui, &mut piece.joins));
             fields.custom("Facings", "The ways it may face; none ticked is any", |ui| Self::facings(ui, &mut piece.facings));
             if piece.kind == "engine_mount" || !piece.nozzles.is_empty() {
@@ -112,6 +115,24 @@ impl ShipyardFields {
             changed |= Self::edit_list(ui, &mut piece.slots, &labels, |ui, slot, slots| Self::slots(ui, (index, slot), slots), |_| SceneShipSlots::default());
         });
         changed | Self::pictures(ui, &format!("scene_ship_piece_art_{index}"), &mut piece.pictures, "empty draws a painted block")
+    }
+
+    /// One slider per hazard of the scene's lock kit; a share for a hazard the kit lacks is kept.
+    fn guard(fields: &mut Fields<'_>, guard: &mut SceneShipGuard) {
+        let kit = super::lock_kit_inspector::LockKitFields::lent(fields.ui);
+        for hazard in &kit.hazards {
+            let mut share = guard.shares.get(&hazard.name).copied().unwrap_or(0.0);
+            let before = share;
+            fields.ranged(&format!("{} guard", hazard.name), "Share (0 to 1) of this hazard it keeps off the ship; the strongest piece counts", &mut share, 0.0..=1.0);
+            if share.to_bits() != before.to_bits() {
+                guard.shares.insert(hazard.name.clone(), share);
+            }
+        }
+        for (hazard, share) in guard.shares() {
+            if kit.hazard(hazard).is_none() {
+                fields.label(&format!("{hazard} guard {share}"), "A hazard the scene's lock kit lacks");
+            }
+        }
     }
 
     fn nozzles(ui: &mut egui::Ui, nozzles: &mut Vec<[f32; 3]>) -> bool {
@@ -154,7 +175,7 @@ impl ShipyardFields {
     }
 
     fn sample_lines(sample: &SceneShipFit) -> String {
-        let line = |layer: &str, placed: &SceneShipPlaced| format!("{layer} {} {} {} {}{}", placed.part, placed.at[0], placed.at[1], placed.facing, if placed.mirrored { " mirrored" } else { "" });
+        let line = |layer: &str, placed: &SceneShipPlaced| format!("{layer} {} {} {} {}{}", placed.part, placed.at[0], placed.at[1], placed.facing, if placed.mirrored { " mirrored" } else { "" }) + if placed.group == Some(crate::core::arsenal::TriggerGroupKind::Secondary) { " secondary" } else { "" };
         sample.structure.iter().map(|placed| line("piece", placed)).chain(sample.modules.iter().map(|placed| line("module", placed))).collect::<Vec<_>>().join("\n")
     }
 
@@ -166,7 +187,7 @@ impl ShipyardFields {
             let [layer, part, across, down, rest @ ..] = words.as_slice() else { continue };
             let (Ok(across), Ok(down)) = (across.parse(), down.parse()) else { continue };
             let facing = rest.first().filter(|facing| SceneShipyard::FACINGS.contains(*facing)).map_or("up", |facing| *facing);
-            let placed = SceneShipPlaced { part: (*part).to_owned(), at: [across, down], facing: facing.to_owned(), mirrored: rest.contains(&"mirrored") };
+            let placed = SceneShipPlaced { part: (*part).to_owned(), at: [across, down], facing: facing.to_owned(), mirrored: rest.contains(&"mirrored"), group: rest.contains(&"secondary").then_some(crate::core::arsenal::TriggerGroupKind::Secondary) };
             match *layer {
                 "piece" => structure.push(placed),
                 "module" => modules.push(placed),
@@ -218,7 +239,7 @@ impl ShipyardFields {
             Self::cost(fields, &mut module.trade.cost);
             Self::tier_needed(fields, &mut module.trade.tier);
             Self::blueprint(fields, ("ship_module_unlock", index), &mut module.trade.blueprint);
-            if module.kind == "gun" {
+            if module.kind == "gun" || module.kind == "beam" {
                 Self::weapon(fields, &mut module.weapon);
             }
         });
@@ -264,11 +285,13 @@ impl ShipyardFields {
         fields.ranged("Streak width", "The drawn shot's width, world units", &mut weapon.streak.width, 0.5..=50.0);
         fields.color("Streak colour", &mut weapon.streak.color);
         fields.check("Falls", "Shots bend in gravity as the ship does", &mut weapon.falls);
+        super::arsenal_inspector::ArsenalFields::harm(fields, &mut weapon.harm);
+        super::arsenal_inspector::ArsenalFields::fit(fields, &mut weapon.fit);
     }
 
     /// Who may build the part, and the ordinary part it is a new look for.
     fn blueprint(fields: &mut Fields<'_>, salt: (&str, usize), blueprint: &mut SceneShipBlueprint) {
-        fields.custom("Unlock", "free: every player's; credits: sold; achievement or premium: never sold for credits", |ui| Self::kind_picker(ui, salt, &SceneShipyard::THEME_UNLOCKS, &mut blueprint.unlock));
+        fields.custom("Unlock", "free: every player's; credits: sold; achievement or premium: never sold for credits; tech: a tech blueprint found in vaults and boss hoards, never sold", |ui| Self::kind_picker(ui, salt, &SceneShipyard::PART_UNLOCKS, &mut blueprint.unlock));
         fields.text("Reskin of", "A premium look for this ordinary part of the same layer: the numbers and cost must match it exactly; empty for none", &mut blueprint.reskin_of);
     }
 
@@ -330,7 +353,7 @@ impl ShipyardFields {
         across | ui.add(DragValue::new(&mut pair[1]).range(least..=64)).changed()
     }
 
-    fn kind_picker(ui: &mut egui::Ui, salt: (&str, usize), kinds: &[&str], chosen: &mut String) -> bool {
+    pub(super) fn kind_picker(ui: &mut egui::Ui, salt: (&str, usize), kinds: &[&str], chosen: &mut String) -> bool {
         let mut picked = false;
         egui::ComboBox::from_id_salt(salt).selected_text(chosen.clone()).show_ui(ui, |ui| {
             for kind in kinds {

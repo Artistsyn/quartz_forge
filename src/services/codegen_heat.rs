@@ -4,7 +4,8 @@
 
 use syn::Expr;
 
-use crate::core::ground_heat::{FreezeRuleData, GasMaterialsData, GasPocketsData, HeatSourceKind, MeltRuleData, PocketFindsData, SurfaceThermalData};
+use crate::core::ground_heat::{FreezeRuleData, GasLeavesData, GasMaterialsData, GasPocketsData, HeatSourceKind, MeltRuleData, PocketFindsData, SurfaceThermalData};
+use crate::services::codegen_glow::GlowCodegen;
 use crate::services::codegen_ground_kind::GroundKindCodegen;
 use crate::services::codegen_motion::MotionCodegen;
 
@@ -96,9 +97,45 @@ impl HeatCodegen {
     pub fn gas_expr(gas: &GasPocketsData) -> String {
         let names = &gas.materials;
         format!(
-            "quartz::surface::GasPockets {{ count: {}, depth: ({:?}, {:?}), size: ({:?}, {:?}), materials: quartz::surface::GasMaterials {{ fill: String::from({:?}), burst: String::from({:?}), shards: String::from({:?}), walls: String::from({:?}) }}, warning: {:?}, push: {:?}, hurt: {:?}, shatter: {:?}, ore_bonus: {:?}, sound: {:?}, rich: {} }}",
-            gas.count, gas.depth[0], gas.depth[1], gas.size[0], gas.size[1], names.fill, names.burst, names.shards, names.walls, gas.warning, gas.push, gas.hurt, gas.shatter, gas.ore_bonus, gas.sound, Self::rich_expr(gas.rich.as_deref())
+            "quartz::surface::GasPockets {{ count: {}, depth: ({:?}, {:?}), size: ({:?}, {:?}), materials: quartz::surface::GasMaterials {{ fill: String::from({:?}), burst: String::from({:?}), shards: String::from({:?}), walls: String::from({:?}) }}, warning: {:?}, push: {:?}, hurt: {:?}, shatter: {:?}, ore_bonus: {:?}, sound: {:?}, rich: {}, leaves: {} }}",
+            gas.count, gas.depth[0], gas.depth[1], gas.size[0], gas.size[1], names.fill, names.burst, names.shards, names.walls, gas.warning, gas.push, gas.hurt, gas.shatter, gas.ore_bonus, gas.sound, Self::rich_expr(gas.rich.as_deref()), Self::leaves_expr(&gas.leaves)
         )
+    }
+
+    /// What a burst leaves as written: `quartz::surface::GasLeaves { .. }`.
+    fn leaves_expr(leaves: &GasLeavesData) -> String {
+        let [red, green, blue] = leaves.color;
+        format!(
+            "quartz::surface::GasLeaves {{ good: String::from({:?}), color: [{red}, {green}, {blue}], glow: {}, count: ({}, {}), life: {:?} }}",
+            leaves.good,
+            GlowCodegen::glow_expr(&leaves.glow),
+            leaves.count[0],
+            leaves.count[1],
+            leaves.life
+        )
+    }
+
+    /// What a generated `leaves: GasLeaves { .. }` field says a burst leaves.
+    fn read_leaves(expr: &Expr) -> Option<GasLeavesData> {
+        let Expr::Struct(literal) = expr else { return None };
+        let mut leaves = GasLeavesData::default();
+        for field in &literal.fields {
+            match GroundKindCodegen::field_name(&field.member).as_str() {
+                "good" => leaves.good = GroundKindCodegen::text(&field.expr).unwrap_or_default(),
+                "color" => leaves.color = Self::rgb(&field.expr).unwrap_or(leaves.color),
+                "glow" => leaves.glow = GlowCodegen::read_chain(&field.expr).unwrap_or_default(),
+                "count" => leaves.count = GroundKindCodegen::pair(&field.expr).map_or(leaves.count, |[low, high]| [Self::whole(low), Self::whole(high)]),
+                "life" => leaves.life = MotionCodegen::number(&field.expr).unwrap_or(leaves.life),
+                _ => {}
+            }
+        }
+        Some(leaves)
+    }
+
+    fn rgb(expr: &Expr) -> Option<[u8; 3]> {
+        let Expr::Array(channels) = expr else { return None };
+        let values: Vec<u8> = channels.elems.iter().filter_map(MotionCodegen::number).map(|value| u8::try_from(Self::whole(value)).unwrap_or(u8::MAX)).collect();
+        <[u8; 3]>::try_from(values).ok()
     }
 
     /// A pocket's rich shell material as written: `None` or `Some(String::from(..))`.
@@ -154,6 +191,7 @@ impl HeatCodegen {
                 "ore_bonus" => gas.ore_bonus = number.unwrap_or(gas.ore_bonus),
                 "sound" => gas.sound = number.unwrap_or(gas.sound),
                 "rich" => gas.rich = Self::read_rich(&field.expr),
+                "leaves" => gas.leaves = Self::read_leaves(&field.expr).unwrap_or_default(),
                 _ => {}
             }
         }

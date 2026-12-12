@@ -13,7 +13,7 @@ use crate::core::quartz_domain::QuartzObjectBlueprint;
 pub(super) struct OutpostFields;
 
 impl OutpostFields {
-    const KINDS: [(OutpostKind, &'static str); 3] = [(OutpostKind::Depot, "Depot (store room; rigs deliver)"), (OutpostKind::Refinery, "Refinery (runs recipes)"), (OutpostKind::Pad, "Landing pad (give it a station)")];
+    const KINDS: [(OutpostKind, &'static str); 5] = [(OutpostKind::Depot, "Depot (store room; rigs deliver)"), (OutpostKind::Refinery, "Refinery (runs recipes)"), (OutpostKind::Pad, "Landing pad (give it a station)"), (OutpostKind::Shipyard, "Shipyard (ship builder at its tier, no fee)"), (OutpostKind::Fabricator, "Fabricator (crafts its station's offers)")];
 
     /// The section's body. True when anything changed.
     pub(super) fn body(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
@@ -116,6 +116,7 @@ impl OutpostFields {
                 Self::goods("Takes", "What one run takes from the store", fields, &mut recipe.takes);
                 Self::goods("Makes", "What one run puts back", fields, &mut recipe.makes);
                 fields.ranged("Seconds", "How long a run takes at speed 1", &mut recipe.seconds, 0.1..=3600.0);
+                fields.custom("Lowest tier", "The lowest refinery tier that runs it; 1 runs at every tier", |ui| ui.add(egui::DragValue::new(&mut recipe.tier).range(1..=9)).changed());
             });
             if ui.small_button("Remove recipe").clicked() {
                 removed = Some(index);

@@ -9,7 +9,7 @@ use super::fields::Fields;
 use super::landmark_inspector::LandmarkFields;
 use crate::core::landmark::ObjectLandmark;
 use crate::core::quartz_domain::QuartzObjectBlueprint;
-use crate::core::station::ObjectStation;
+use crate::core::station::{ObjectCalm, ObjectStation, ObjectYard};
 
 pub(super) struct StationFields;
 
@@ -23,6 +23,7 @@ impl StationFields {
     }
 
     fn station(ui: &mut egui::Ui, blueprint: &mut QuartzObjectBlueprint) -> bool {
+        let project_fees = super::quality_inspector::QualityFields::lent_fee_words(ui);
         Fields::grid(ui, "object_station", |fields| {
             let mut has = blueprint.station.is_some();
             fields.check("Station", "The flown ship docks here coming close and slow: it sells its hold and mends its hull", &mut has);
@@ -35,6 +36,8 @@ impl StationFields {
             fields.ranged("Mending", "Credits a point of hull mended; 0 mends for free", &mut station.repair_cost, 0.0..=1000.0);
             fields.ranged("Dock range", "How close the ship's centre must come, world units", &mut station.dock_range, 1.0..=10_000.0);
             fields.ranged("Dock speed", "How slow against the station, world units a second", &mut station.dock_speed, 0.0..=10_000.0);
+            Self::yard(fields, &mut station.yard, &project_fees);
+            Self::calm(fields, &mut station.calm);
             let mut has_card = station.card.is_some();
             fields.check("Card", "A title card on docking; its line says what docking did", &mut has_card);
             if has_card != station.card.is_some() {
@@ -45,6 +48,37 @@ impl StationFields {
                 LandmarkFields::card(fields, card);
             }
         })
+    }
+
+    /// Its calm docking zone: within the reach a ship coming in to dock feels no outside pull and
+    /// is drawn in gently (C25).
+    fn calm(fields: &mut Fields<'_>, calm: &mut Option<ObjectCalm>) {
+        let mut has = calm.is_some();
+        fields.check("Calm docking zone", "Near the station its station-keeping cancels planets' and moons' pulls on a ship coming in to dock, and draws it in", &mut has);
+        if has != calm.is_some() {
+            *calm = has.then(ObjectCalm::default);
+        }
+        let Some(calm) = calm else { return };
+        fields.ranged("  Calm reach", "How far out the calm zone reaches, world units", &mut calm.reach, 0.0..=20_000.0);
+        fields.ranged("  Docking assist", "The most it draws a ship in, world units a second squared", &mut calm.assist, 0.0..=2_000.0);
+    }
+
+    /// The shipyard it lets out: free to open, its fee (minimum + a share of new parts) charged
+    /// when a ship is built.
+    fn yard(fields: &mut Fields<'_>, yard: &mut Option<ObjectYard>, project_fees: &str) {
+        let mut has = yard.is_some();
+        fields.check("Shipyard", "Its own shipyard, overriding the project's fee table: free to open and design in; a fee is charged when a ship is built", &mut has);
+        fields.custom("  Project fees", "What a station yard of each tier charges by the project's table (Shipyard section); a station's own fee below overrides it", |ui| {
+            ui.label(project_fees);
+            false
+        });
+        if has != yard.is_some() {
+            *yard = has.then(ObjectYard::default);
+        }
+        let Some(yard) = yard else { return };
+        fields.custom("  Yard tier", "The shipyard tier: the parts and frame it builds", |ui| ui.add(egui::DragValue::new(&mut yard.tier).range(1..=9)).changed());
+        fields.custom("  Fee minimum", "Credits any build that changes the ship's parts pays", |ui| ui.add(egui::DragValue::new(&mut yard.fee_minimum).range(0..=1_000_000)).changed());
+        fields.ranged("  Fee share", "The part of the new parts' credits added to the fee (0.05 is 5%)", &mut yard.fee_share, 0.0..=1.0);
     }
 
     /// Goods' pictures as `what=project/path.png` pairs separated by commas.

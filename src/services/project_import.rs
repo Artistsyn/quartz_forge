@@ -432,6 +432,9 @@ fn parse_object_followup_expr(
                     "deflector" => {
                         object.deflector = crate::services::codegen_deflector::DeflectorCodegen::read_deflector(&assign.right);
                     }
+                    "cloak" => {
+                        object.cloak = crate::services::codegen_cloak::CloakCodegen::read_cloak(&assign.right);
+                    }
                     "tow" => {
                         object.tow = crate::services::codegen_tow::TowCodegen::read_tow(&assign.right);
                     }
@@ -952,6 +955,12 @@ fn import_custom_blocks_from_ast(
                 scene.pause = Some(pause);
                 updated += 1;
             }
+            if let Some(help) = crate::services::codegen_controls_help::ControlsHelpCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.controls_help = Some(help);
+                updated += 1;
+            }
             if let Some(decor) = crate::services::codegen_decor::DecorCodegen::read(func)
                 && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
             {
@@ -974,6 +983,18 @@ fn import_custom_blocks_from_ast(
                 && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
             {
                 scene.hostile_mark = Some(mark);
+                updated += 1;
+            }
+            if let Some(kit) = crate::services::codegen_lock_kit::LockKitCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.lock_kit = Some(kit);
+                updated += 1;
+            }
+            if let Some(rules) = crate::services::codegen_arsenal::ArsenalCodegen::read(func)
+                && let Some(scene) = state.manifest.scenes.get_mut(scene_index)
+            {
+                scene.status_rules = Some(rules);
                 updated += 1;
             }
             if let Some(look) = crate::services::codegen_hyperspace::HyperspaceCodegen::read(func)
@@ -5083,7 +5104,7 @@ mod roundtrip_fixed_point_tests {
                 bounded: false,
                 roll_to_ground: false,
                 altitude_zoom: Some(crate::core::project::AltitudeZoomSpec { ground: 2.5, space: 0.2, height: 1.5 }),
-                attention_zoom: Some(crate::core::project::AttentionZoomSpec { hostile_reach: 1200.0, fight_view: 380.0, frame_for: 2.5 }),
+                attention_zoom: Some(crate::core::project::AttentionZoomSpec { hostile_reach: 1200.0, fight_view: 380.0, frame_for: 2.5, ..crate::core::project::AttentionZoomSpec::default() }),
                 ..CameraSpec::default()
             };
             scene.background = BackgroundSpec {
@@ -5738,6 +5759,9 @@ pub fn register_events(canvas: &mut Canvas) {
     }
 }
 
+#[cfg(test)]
+#[path = "codegen_combat_frame_tests.rs"]
+mod codegen_combat_frame_tests;
 #[cfg(test)]
 mod tests {
     use super::import_files_into_state;
@@ -8043,12 +8067,14 @@ impl AttentionZoomCall {
     /// fight_view, frame_for))` holds; the older form without a fight view reads with the default.
     fn read(arg: Option<&Expr>) -> Option<crate::core::project::AttentionZoomSpec> {
         let Some(Expr::Call(some)) = arg else { return None };
-        let Some(Expr::Call(new)) = some.args.first() else { return None };
+        let chain = some.args.first()?;
+        let Expr::Call(new) = crate::services::codegen_combat_frame::CombatFrameCodegen::base(chain) else { return None };
         let numbers: Vec<f32> = new.args.iter().filter_map(|e| expr_to_f32(e).ok()).collect();
         let defaults = crate::core::project::AttentionZoomSpec::default();
+        let combat = crate::services::codegen_combat_frame::CombatFrameCodegen::read(chain);
         match numbers[..] {
-            [hostile_reach, fight_view, frame_for] => Some(crate::core::project::AttentionZoomSpec { hostile_reach, fight_view, frame_for }),
-            [hostile_reach, frame_for] => Some(crate::core::project::AttentionZoomSpec { hostile_reach, frame_for, ..defaults }),
+            [hostile_reach, fight_view, frame_for] => Some(crate::core::project::AttentionZoomSpec { hostile_reach, fight_view, frame_for, combat }),
+            [hostile_reach, frame_for] => Some(crate::core::project::AttentionZoomSpec { hostile_reach, frame_for, combat, ..defaults }),
             _ => None,
         }
     }
@@ -8473,6 +8499,7 @@ fn is_synful_lighting_stmt(stmt: &Stmt) -> bool {
             | "set_engine_flames"
             | "set_asteroids"
             | "set_pixel_art"
+            | "set_lock_kit_json"
             | "set_screen_rules"
             | "set_glass_style"
             | "set_station_screen"
@@ -8493,7 +8520,7 @@ fn is_synful_object_flag_stmt(stmt: &Stmt) -> bool {
     let Expr::Field(field) = &*assign.left else { return false };
     matches!(&field.member, Member::Named(m)
         if m == "unlit" || m == "weather" || m == "shadow_caster" || m == "shadow_circle" || m == "shadow_outline" || m == "flight" || m == "orbit" || m == "marker"
-            || m == "vitals" || m == "gun" || m == "sand_body" || m == "walker" || m == "drill" || m == "carrier" || m == "tractor" || m == "deflector" || m == "tow" || m == "beam" || m == "landmark" || m == "gas_giant" || m == "gas_gear" || m == "hyperdrive" || m == "flare" || m == "ruin_card" || m == "umbra" || m == "cargo" || m == "station" || m == "chart" || m == "radar" || m == "scanner" || m == "rig_bay" || m == "mining_rig" || m == "guide" || m == "beacon" || m == "motion" || m == "great_beast" || m == "haunted_vessel")
+            || m == "vitals" || m == "gun" || m == "sand_body" || m == "walker" || m == "drill" || m == "carrier" || m == "tractor" || m == "deflector" || m == "cloak" || m == "tow" || m == "beam" || m == "landmark" || m == "gas_giant" || m == "gas_gear" || m == "hyperdrive" || m == "flare" || m == "ruin_card" || m == "umbra" || m == "cargo" || m == "station" || m == "chart" || m == "radar" || m == "scanner" || m == "rig_bay" || m == "mining_rig" || m == "guide" || m == "beacon" || m == "motion" || m == "great_beast" || m == "haunted_vessel")
 }
 
 /// True if a setup_scene statement is the camera-authoring block that

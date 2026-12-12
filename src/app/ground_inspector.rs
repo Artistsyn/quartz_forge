@@ -5,6 +5,7 @@ use eframe::egui::{self, DragValue};
 
 use super::fields::Fields;
 use super::tractor_inspector::TractorFields;
+use super::walker_grip_inspector::GripFields;
 use crate::core::ground::{DrillAimKind, DrillTriggerKind, GroundLiquidLookData, GroundLookData, GroundOreLookData, GroundStyleKind, LiquidStyleKind, MagmaPocketsData, ObjectCarrier, ObjectMooring, ObjectDrill, ObjectSandBody, ObjectSurface, ObjectWalker, ObjectWalkerMoves, OreStyleKind, SurfaceDarknessData, SurfaceLooksData, SurfaceSunData};
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 
@@ -47,6 +48,7 @@ impl GroundFields {
         fields.ranged("Vent rate", "Cells of lava a second its vent pushes out", &mut magma.rate, 0.0..=4000.0);
         fields.ranged("Warning", "Seconds of rumbling from the breach to the vent opening", &mut magma.warning, 0.0..=10.0);
         fields.ranged("Lava burn", "Hull a second taken by a body wholly in lava on this planet", &mut magma.burn, 0.0..=500.0);
+        fields.ranged("Lava drag", "How thick its lava is to wade, a second: a walker wholly in it keeps 1 / (1 + drag / 4) of its pace, and its jets lift it out slowly (0: none)", &mut magma.drag, 0.0..=40.0);
         fields.ranged("Ore bonus", "How much of the rock round a pocket turns to rich, rare ore", &mut magma.ore_bonus, 0.0..=1.0);
         fields.ranged("Magma sound", "How loud a breach's rumble and a vent's hiss are (0 silent)", &mut magma.sound, 0.0..=1.0);
         super::heat_inspector::HeatFields::rich(fields, "The material the rock round each pocket holds where the rarest ore would be (empty: that ore)", &mut magma.rich);
@@ -120,7 +122,7 @@ impl GroundFields {
     /// How a planet's plain ground is drawn (lit and shaded edges, texture), each removable, and a
     /// row to add one.
     fn ground_looks(fields: &mut Fields<'_>, looks: &mut Vec<GroundLookData>) {
-        let styles = [(GroundStyleKind::Rock, "Rock strata"), (GroundStyleKind::Soil, "Soil pebbles"), (GroundStyleKind::Grass, "Grass blades"), (GroundStyleKind::Grain, "Grain"), (GroundStyleKind::Snow, "Snow crust"), (GroundStyleKind::Ice, "Ice flow beds")];
+        let styles = [(GroundStyleKind::Rock, "Rock strata"), (GroundStyleKind::Soil, "Soil pebbles"), (GroundStyleKind::Grass, "Grass blades"), (GroundStyleKind::Grain, "Grain"), (GroundStyleKind::Snow, "Snow crust"), (GroundStyleKind::Ice, "Ice flow beds"), (GroundStyleKind::Panel, "Builder panels")];
         let mut gone = None;
         for (index, look) in looks.iter_mut().enumerate() {
             fields.text("Ground material", "A plain ground material drawn lit on its sky side and shaded under it where it meets the air, with its own texture", &mut look.material);
@@ -168,11 +170,11 @@ impl GroundFields {
 
     /// How a planet's liquids are drawn over its pages, each removable, and rows to add water or lava.
     fn liquid_looks(fields: &mut Fields<'_>, looks: &mut Vec<GroundLiquidLookData>) {
-        let styles = [(LiquidStyleKind::Clear, "Clear (water)"), (LiquidStyleKind::Molten, "Molten (lava)")];
+        let styles = [(LiquidStyleKind::Clear, "Clear (water)"), (LiquidStyleKind::Molten, "Molten (lava)"), (LiquidStyleKind::Gas, "Gas (haze)")];
         let mut gone = None;
         for (index, look) in looks.iter_mut().enumerate() {
             fields.text("Liquid material", "A liquid drawn over the pages: water see-through and darkening with depth, or lava glowing under a cracked crust", &mut look.material);
-            fields.custom("Liquid style", "Clear: what is behind shows through, with a surface line, ripples and foam. Molten: glowing, hot where it flows, crusting where still", |ui| {
+            fields.custom("Liquid style", "Clear: what is behind shows through, with a surface line, ripples and foam. Molten: glowing, hot where it flows, crusting where still. Gas: a drifting haze, thick where the gas crowds (foam = how opaque, ripples = eddies, shimmer = how wispy)", |ui| {
                 let mut changed = false;
                 let current = styles.iter().find(|(style, _)| *style == look.style).map_or("", |(_, name)| *name);
                 egui::ComboBox::from_id_salt(("liquid_style", index)).selected_text(current).show_ui(ui, |ui| {
@@ -202,15 +204,19 @@ impl GroundFields {
         if let Some(index) = gone {
             looks.remove(index);
         }
-        fields.custom("", "Draw a liquid in a look of its own, starting from the engine's water or lava", |ui| {
-            let (water, lava) = (ui.button("Add water look").clicked(), ui.button("Add lava look").clicked());
+        fields.custom("", "Draw a liquid or gas in a look of its own, starting from the engine's water, lava or a gas haze (a gas with no look is drawn as haze in its own colour)", |ui| {
+            let (water, lava, gas) = (ui.button("Add water look").clicked(), ui.button("Add lava look").clicked(), ui.button("Add gas look").clicked());
             if water {
                 looks.push(GroundLiquidLookData::water());
             }
             if lava {
                 looks.push(GroundLiquidLookData::lava());
             }
-            water || lava
+            if gas {
+                let haze = [150, 172, 64, 255];
+                looks.push(GroundLiquidLookData { material: "gas".to_owned(), style: LiquidStyleKind::Gas, shallow: haze, deep: [98, 112, 42, 255], surface: [190, 205, 120, 255], foam: haze, crust: haze, crack: haze, foam_amount: 0.6, ripple: [1.6, 11.0], shimmer: 0.6, ..GroundLiquidLookData::water() });
+            }
+            water || lava || gas
         });
     }
 
@@ -264,6 +270,8 @@ impl GroundFields {
             Self::magma(fields, &mut surface.heat.magma);
             super::heat_inspector::HeatFields::heat(fields, &mut surface.heat);
             super::ground_kind_inspector::GroundKindFields::kind(fields, surface);
+            super::landform_inspector::LandformFields::features(fields, &mut surface.recipe.layers.features);
+            super::vault_inspector::VaultFields::vaults(fields, &mut surface.recipe.layers.vaults);
             let mut sunlit = surface.sun.is_some();
             fields.check("Sunlight", "Parallel light over the surface that reaches nothing else", &mut sunlit);
             if sunlit != surface.sun.is_some() {
@@ -318,9 +326,11 @@ impl GroundFields {
             fields.ranged("Jet push", "Upward push; must beat the surface's gravity to climb", &mut walker.jet, 0.0..=5000.0);
             fields.ranged("Jet fuel", "Seconds of jet a full tank holds", &mut walker.jet_fuel, 0.0..=30.0);
             fields.ranged("Jet refill", "Seconds of fuel regained per second on the ground", &mut walker.jet_refill, 0.0..=30.0);
-            fields.ranged("Ceiling", "The most it rises over its planet's ground; jets cut out there so it never drifts into space; 0 for none", &mut walker.ceiling, 0.0..=10000.0);
-            fields.ranged("Dive depth", "The deepest it goes under a liquid's surface; the water holds it up there; 0 for none", &mut walker.dive_depth, 0.0..=10000.0);
+            fields.ranged("Ceiling", "The most it rises over its planet's ground; jets cut out there so it never drifts into space; 0 for none", &mut walker.terrain.ceiling, 0.0..=10000.0);
+            fields.ranged("Dive depth", "The deepest it goes under a liquid's surface; the water holds it up there; 0 for none", &mut walker.terrain.dive_depth, 0.0..=10000.0);
+            fields.ranged("Ice treads", "The share of the slip on slick ice its treads take away: 0 slides as anything does, 1 holds on ice as on rock", &mut walker.terrain.treads, 0.0..=1.0);
             TractorFields::names(fields, "Jet keys", "Key names that fire the jets, separated by commas; empty is W, up and space", &mut walker.jet_keys);
+            GripFields::rows(fields, &mut walker.grip);
             let mut has_moves = walker.moves.is_some();
             fields.check("Dash and boost", "A quick dash to either side and a jet boost, on the keys and touch buttons a ship strafes and boosts on (their glyphs change while it is driven)", &mut has_moves);
             if has_moves != walker.moves.is_some() {
@@ -335,6 +345,7 @@ impl GroundFields {
             fields.ranged("Boost height", "World units a boost hops up on any world, its push found from the gravity where it takes off; 0 uses Boost push", &mut moves.boost_height, 0.0..=2000.0);
             fields.ranged("Boost time", "Seconds a hop takes to come down on level ground, at most: under weak gravity it is pulled down harder until it lands; 0 leaves it to gravity", &mut moves.boost_time, 0.0..=10.0);
             fields.ranged("Run speed", "Sideways speed while a dash key is held past its dash, world units per second; 0 runs not", &mut moves.run_speed, 0.0..=3000.0);
+            fields.custom("Air dashes", "Dashes it may make in the air each hop, until it stands again; 0 dashes only standing", |ui| ui.add(DragValue::new(&mut moves.air_dashes)).changed());
             TractorFields::names(fields, "Dash left keys", "Key names, separated by commas; empty is Q", &mut moves.dash_left);
             TractorFields::names(fields, "Dash right keys", "Key names, separated by commas; empty is E", &mut moves.dash_right);
             TractorFields::names(fields, "Boost keys", "Key names, separated by commas; empty is Shift", &mut moves.boost);
@@ -360,6 +371,7 @@ impl GroundFields {
             fields.choice("Trigger", "", &mut drill.trigger, &triggers);
             TractorFields::names(fields, "Keys", "Key names that also run it, aimed by WASD or a touch stick; empty is the pointer alone", &mut drill.keys);
             super::tools_inspector::ToolFields::edge(fields, &mut drill.edge);
+            super::tools_inspector::ToolFields::extend(fields, &mut drill.extend);
             fields.custom("Bite effect", "Particle effect played where it bites", |ui| {
                 let mut name = drill.effect.clone().unwrap_or_default();
                 let changed = ui.add(egui::TextEdit::singleline(&mut name).hint_text("none")).changed();

@@ -6,6 +6,7 @@
 //! generator lends the project's effects for the time it runs (`ParticleCodegen::lend`).
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 
 use crate::core::particle_effect::{ParticleEffectAsset, ParticleShapeKind};
 use crate::core::quartz_domain::{QuartzAction, QuartzObjectBlueprint};
@@ -35,11 +36,12 @@ impl ParticleCodegen {
                 let shown_name = if name.is_empty() { effect } else { name };
                 let target = target.as_ref().map_or_else(|| "None".to_owned(), |target| format!("Some({})", target_expr(target)));
                 Some(format!(
-                    "Action::PlayParticles {{ name: {shown_name:?}.to_owned(), emitter: {}, image: {}, target: {target}, offset: ({:?}, {:?}) }}",
+                    "Action::PlayParticles {{ name: {shown_name:?}.to_owned(), emitter: {}, image: {}, target: {target}, offset: ({:?}, {:?}), drift: {} }}",
                     Self::emitter_expr(effect),
                     Self::image_expr(effect),
                     offset[0],
-                    offset[1]
+                    offset[1],
+                    Self::drift_expr(effect)
                 ))
             }
             QuartzAction::StopParticles { name } => Some(format!("Action::StopParticles {{ name: {name:?}.to_owned() }}")),
@@ -61,6 +63,7 @@ impl ParticleCodegen {
                 attached.offset[1]
             ));
             out.push_str(&format!("        if let Some(image) = {} {{ canvas.set_particles_image(&playing, image); }}\n", Self::image_expr(&attached.effect)));
+            let _ = writeln!(out, "        canvas.set_particles_drift(&playing, {});", Self::drift_expr(&attached.effect));
             out.push_str("    }\n");
         }
         out
@@ -77,6 +80,11 @@ impl ParticleCodegen {
     pub(crate) fn emitter_expr(effect: &str) -> String {
         let literal = Self::lent(effect).map_or_else(|| "quartz::gpu_particles::ParticleEmitter::default()".to_owned(), |asset| asset.rust_emitter());
         format!("{{ let _effect = {effect:?}; {literal} }}")
+    }
+
+    /// The air literal (`ParticleDrift`), still air when the project has no such effect.
+    pub(crate) fn drift_expr(effect: &str) -> String {
+        Self::lent(effect).unwrap_or_else(|| ParticleEffectAsset::new(effect)).rust_drift()
     }
 
     /// The effect a generated emitter expression names, for import.
@@ -127,5 +135,23 @@ mod tests {
         let syn::Expr::Struct(play) = parsed else { panic!("{text}") };
         let emitter = play.fields.iter().find(|field| matches!(&field.member, syn::Member::Named(name) if name == "emitter")).map(|field| &field.expr);
         assert_eq!(emitter.and_then(ParticleCodegen::effect_named_by).as_deref(), Some("fire"));
+    }
+
+    /// SF2-h (lead Q3): an effect's air reaches generated code both where an action plays it and
+    /// where an object plays it, and the action's import still finds the effect by name.
+    #[test]
+    fn a_played_effects_air_is_written_with_it_and_still_parses() {
+        let mut smoke = ParticleEffectAsset::new("smoke");
+        smoke.air = crate::core::particle_effect::AirData { wind: [12.5, -3.25], gust: 0.4, curl: 9.5, curl_size: 31.0 };
+        let _lent = ParticleCodegen::lend(&[smoke]);
+        let action = QuartzAction::PlayParticles { effect: "smoke".into(), name: String::new(), target: None, offset: [0.0, 0.0] };
+        let text = ParticleCodegen::action_expr(&action).unwrap_or_default();
+        assert!(syn::parse_str::<syn::Expr>(&text).is_ok(), "{text}");
+        assert!(text.contains("drift: quartz::gpu_particles::ParticleDrift { wind: (12.5, -3.25), gust: 0.4, curl: 9.5, curl_size: 31.0 }"), "{text}");
+        let mut vent = QuartzObjectBlueprint::new("vent".into(), "vent".into());
+        vent.particles.push(ObjectParticles { effect: "smoke".into(), offset: [0.0, 0.0] });
+        let lines = ParticleCodegen::object_lines(&vent);
+        assert!(syn::parse_str::<syn::Block>(&format!("{{{lines}}}")).is_ok(), "{lines}");
+        assert!(lines.contains("canvas.set_particles_drift(&playing, quartz::gpu_particles::ParticleDrift { wind: (12.5, -3.25)"), "{lines}");
     }
 }

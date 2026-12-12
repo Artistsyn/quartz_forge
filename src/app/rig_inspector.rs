@@ -42,16 +42,19 @@ impl RigFields {
             fields.custom("Storage", "Cargo units it holds; full, it stops until emptied", |ui| ui.add(egui::DragValue::new(&mut rig.storage).range(0..=100_000)).changed());
             fields.ranged("Reach", "How close the ship comes to collect, world units", &mut rig.reach, 0.0..=5000.0);
             fields.ranged("Set-up seconds", "How long it takes to find its ore once set down or switched on", &mut rig.setup_seconds, 0.1..=120.0);
-            let [red, green, blue] = rig.claim_color;
+            let [red, green, blue] = rig.claim.color;
             let mut rgba = [red, green, blue, 255];
             fields.color("Claim colour", &mut rgba);
-            rig.claim_color = [rgba[0], rgba[1], rgba[2]];
-            fields.ranged("Claim tint", "How strongly, at most, the claim colour lights a claimed ore cell (a screen blend)", &mut rig.claim_tint, 0.0..=1.0);
-            fields.custom("Claim motes", "Motes drifting over claimed ore in view at most", |ui| ui.add(egui::DragValue::new(&mut rig.claim_motes).range(0..=40)).changed());
-            fields.ranged("Claim field", "How bright the energy field's currents run over seen claimed ore in view (0: no field)", &mut rig.claim_field, 0.0..=1.0);
-            fields.ranged("Field edge", "How bright the field's edge round a claimed vein is", &mut rig.claim_edge, 0.0..=1.0);
-            fields.ranged("Field flow", "How fast the field's currents run toward the rig, cells a second", &mut rig.claim_flow, 0.0..=40.0);
-            fields.ranged("Field sparks", "Sparks a second leaving claimed ore in view for the rig (one leaves every cell it takes too)", &mut rig.claim_sparks, 0.0..=20.0);
+            rig.claim.color = [rgba[0], rgba[1], rgba[2]];
+            fields.ranged("Claim tint", "How strongly, at most, the claim colour lights a claimed ore cell (a screen blend)", &mut rig.claim.tint, 0.0..=1.0);
+            fields.custom("Claim motes", "Motes drifting over claimed ore in view at most", |ui| ui.add(egui::DragValue::new(&mut rig.claim.motes).range(0..=40)).changed());
+            fields.ranged("Claim field", "How bright the energy field's currents run over seen claimed ore in view (0: no field)", &mut rig.claim.field, 0.0..=1.0);
+            fields.ranged("Field edge", "How bright the field's edge round a claimed vein is", &mut rig.claim.edge, 0.0..=1.0);
+            fields.ranged("Field flow", "How fast the field's currents run toward the rig, cells a second", &mut rig.claim.flow, 0.0..=40.0);
+            fields.ranged("Field sparks", "Sparks a second leaving claimed ore in view for the rig (one leaves every cell it takes too)", &mut rig.claim.sparks, 0.0..=20.0);
+            fields.text("Spent material", "What it leaves where it took a cell, when the world has it (else the cell is emptied)", &mut rig.kit.spent);
+            fields.custom("Catch-up cells", "Owed cells it takes a tick at most while catching up on time away", |ui| ui.add(egui::DragValue::new(&mut rig.kit.catch_up).range(1..=1000)).changed());
+            fields.ranged("Reach to spare", "How much further than where it is set down it can always be reached, world units", &mut rig.kit.reach_spare, 0.0..=500.0);
         })
     }
 }
