@@ -16,7 +16,8 @@ impl HostileMarkCodegen {
     pub fn scene_lines(scene: &SceneDocument) -> String {
         let Some(mark) = &scene.hostile_mark else { return String::new() };
         let [red, green, blue, alpha] = mark.color;
-        let edge = mark.edge.map_or_else(|| "None".to_owned(), |edge| format!("Some(quartz::hostile_mark::HostileEdge {{ size: {:?}, reach: {:?}, touch_scale: {:?}, distance_unit: {} }})", edge.size, edge.reach, edge.touch_scale, edge.distance_unit.map_or_else(|| "None".to_owned(), |unit| format!("Some({unit:?})"))));
+        // The tiers are the engine's defaults until the scene data carries them.
+        let edge = mark.edge.map_or_else(|| "None".to_owned(), |edge| format!("Some(quartz::hostile_mark::HostileEdge {{ size: {:?}, reach: {:?}, touch_scale: {:?}, distance_unit: {}, tiers: quartz::hostile_mark::EdgeTiers::default() }})", edge.size, edge.reach, edge.touch_scale, edge.distance_unit.map_or_else(|| "None".to_owned(), |unit| format!("Some({unit:?})"))));
         format!(
             "    canvas.set_hostile_mark(Some(quartz::hostile_mark::HostileMark {{ color: [{red}, {green}, {blue}, {alpha}], rim: {:?}, glow: {:?}, glow_width: {:?}, pulse: {:?}, fade: {:?}, edge: {edge}, most: {}, tags: {}, spared_tags: {} }}));\n",
             mark.rim,
@@ -146,5 +147,30 @@ mod tests {
             assert_eq!(HostileMarkCodegen::read(&func), Some(mark), "{line}");
             assert!(func.block.stmts.iter().any(HostileMarkCodegen::is_hostile_mark_statement));
         }
+    }
+
+    /// The engine's `HostileEdge` has no `Default` the literal could lean on, so a field the
+    /// literal leaves out makes the exported game fail to compile.
+    #[test]
+    fn the_edge_literal_names_every_engine_field_including_the_tiers() {
+        let engine_fields = ["size", "reach", "touch_scale", "distance_unit", "tiers"];
+        let mut manifest = ProjectManifest::new("marks".into());
+        let mut scene = manifest.make_scene("main".into(), SceneKind::Game);
+        scene.hostile_mark = Some(SceneHostileMark::default());
+        let line = HostileMarkCodegen::scene_lines(&scene);
+        let func: ItemFn = syn::parse_str(&format!("fn setup(canvas: &mut Canvas) {{\n{line}}}")).unwrap_or_else(|error| panic!("{error}: {line}"));
+        let Some(Stmt::Expr(Expr::MethodCall(call), _)) = func.block.stmts.first() else { panic!("no mark call: {line}") };
+        let Some(Expr::Call(some_mark)) = call.args.first() else { panic!("no Some(mark): {line}") };
+        let Some(Expr::Struct(mark)) = some_mark.args.first() else { panic!("no mark literal: {line}") };
+        let Some(Expr::Call(some_edge)) = HostileMarkCodegen::field(mark, "edge") else { panic!("no Some(edge): {line}") };
+        let Some(Expr::Struct(edge)) = some_edge.args.first() else { panic!("no edge literal: {line}") };
+        let written: Vec<String> = edge.fields.iter().filter_map(|field| match &field.member {
+            Member::Named(ident) => Some(ident.to_string()),
+            Member::Unnamed(_) => None,
+        }).collect();
+        assert_eq!(written, engine_fields, "{line}");
+        assert!(edge.rest.is_none(), "no `..` the engine cannot fill: {line}");
+        assert!(line.contains("tiers: quartz::hostile_mark::EdgeTiers::default()"), "the tiers are the engine defaults until the inspector carries them: {line}");
+        assert_eq!(HostileMarkCodegen::read(&func), scene.hostile_mark, "{line}");
     }
 }

@@ -24,7 +24,7 @@ impl ScreensCodegen {
     const SETTINGS: &'static str = "set_settings_spec";
     const KINDS: [(&'static str, &'static str); 7] = [("station", "Station"), ("shipyard", "Shipyard"), ("base", "Base"), ("menu", "Menu"), ("settings", "Settings"), ("star_map", "StarMap"), ("pause", "Pause")];
     /// Each setting's name and its `quartz::settings::Setting` variant.
-    const SETTING: [(&'static str, &'static str); 13] = [
+    const SETTING: [(&'static str, &'static str); 17] = [
         ("master", "Master"),
         ("music", "Music"),
         ("effects", "Effects"),
@@ -35,6 +35,10 @@ impl ScreensCodegen {
         ("left_handed", "LeftHanded"),
         ("vibration", "Vibration"),
         ("shake", "Shake"),
+        ("camera_motion", "CameraMotion"),
+        ("auto_combat_zoom", "AutoCombatZoom"),
+        ("flashes", "Flashes"),
+        ("combat_moments", "CombatMoments"),
         ("quality", "Quality"),
         ("perf_readout", "PerfReadout"),
         ("reset_hints", "ResetHints"),
@@ -233,7 +237,7 @@ impl ScreensCodegen {
     fn settings_expr(settings: &SceneSettings) -> String {
         let shown: Vec<String> = settings.shown.iter().filter_map(|name| Self::SETTING.iter().find(|(known, _)| known == name)).map(|(_, variant)| format!("quartz::settings::Setting::{variant}")).collect();
         let [low, high] = settings.reach;
-        format!("quartz::settings::SettingsSpec {{ shown: vec![{}], reach: ({low:?}, {high:?}) }}", shown.join(", "))
+        format!("quartz::settings::SettingsSpec {{ shown: vec![{}], reach: ({low:?}, {high:?}), ..quartz::settings::SettingsSpec::default() }}", shown.join(", "))
     }
 
     fn read_settings(expr: &Expr) -> Option<SceneSettings> {
@@ -514,5 +518,18 @@ mod tests {
             assert_eq!(ScreensCodegen::read(&func), Some(screens), "{lines}");
             assert!(func.block.stmts.iter().all(ScreensCodegen::is_screens_statement));
         }
+    }
+
+    #[test]
+    fn f9_the_written_settings_spec_names_the_comfort_rows_and_leaves_the_engines_other_fields_at_their_defaults() {
+        let mut manifest = ProjectManifest::new("comfort".into());
+        let mut scene = manifest.make_scene("main".into(), SceneKind::Game);
+        let shown = ["shake", "camera_motion", "auto_combat_zoom", "flashes", "combat_moments"].map(str::to_owned).to_vec();
+        let screens = SceneScreens { settings: Some(SceneSettings { shown, reach: [300.0, 560.0] }), ..SceneScreens::default() };
+        scene.screens = Some(screens.clone());
+        let lines = ScreensCodegen::scene_lines(&scene);
+        assert!(lines.contains("..quartz::settings::SettingsSpec::default() }"), "the engine's flash and motion shares keep their defaults, so the code builds: {lines}");
+        let func: ItemFn = syn::parse_str(&format!("fn setup(canvas: &mut Canvas) {{\n{lines}}}")).unwrap_or_else(|error| panic!("{error}: {lines}"));
+        assert_eq!(ScreensCodegen::read(&func), Some(screens), "the comfort rows are written and read back: {lines}");
     }
 }
