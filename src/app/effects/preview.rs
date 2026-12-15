@@ -241,6 +241,7 @@ impl EffectPreview {
             age: self.age,
             image: self.image.clone(),
             drift: ParticleBridge::drift(asset),
+            path: None,
         };
         vec![(whole, backdrop), (whole, Item::Particles(sprite))]
     }
