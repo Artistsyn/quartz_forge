@@ -801,6 +801,7 @@ pub fn generate_quartz_preview(state: &EditorProjectState) -> String {
         out.push('\n');
     }
     out.push_str(&crate::services::codegen_pixel_art::PixelArtCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_scene_look::SceneLookCodegen::scene_lines(scene));
 
     // Camera authoring: follow + initial zoom via canvas.camera_mut().
     out.push_str(&scene_camera_lines(scene));

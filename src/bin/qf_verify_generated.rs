@@ -65,6 +65,8 @@ fn main() -> Result<()> {
     {
         let scene = &mut state.manifest.scenes[0];
         scene.source_file = "src/scenes/main_scene.rs".to_owned();
+        scene.canvas.bold_titles = true;
+        scene.canvas.screen_fit = quartz_project::scene_screen::ScreenFitSpec::Fill;
 
         // ── Plugin registration (the silent-no-op fix, exercised) ────────────
         scene
@@ -129,6 +131,8 @@ fn main() -> Result<()> {
                 thickness: 0.1,
                 flip: true,
                 sweep: Some(true),
+                style: quartz_forge::core::object_effect::PortalStyleSpec::BlackHole,
+                icon: quartz_forge::core::object_effect::ShopEmblemSpec::Flywheel,
                 project: None,
             });
             scene.objects.push(o);

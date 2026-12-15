@@ -256,6 +256,7 @@ pub fn build_scene_source(state: &EditorProjectState, scene_index: usize) -> Str
     // Phase 4: pools, camera, background — after objects/templates exist.
     out.push_str(&codegen::scene_pool_lines(scene));
     out.push_str(&crate::services::codegen_pixel_art::PixelArtCodegen::scene_lines(scene));
+    out.push_str(&crate::services::codegen_scene_look::SceneLookCodegen::scene_lines(scene));
     out.push_str(&codegen::scene_camera_lines(scene));
     out.push_str(&crate::services::codegen_touch::TouchCodegen::scene_lines(scene));
     out.push_str(&crate::services::codegen_decor::DecorCodegen::scene_lines(scene));
@@ -750,6 +751,42 @@ mod tests {
         let back = &imported.manifest.scenes[0];
         assert!(back.canvas.pixel_art, "pixel art survives the round trip");
         assert!(back.custom_code_blocks.iter().all(|block| !block.code.contains("set_pixel_art")), "consumed, not kept as raw code too");
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Bold titles and the screen fit are in the source when on (both off is the default, so a
+    /// dropped call would fail), consumed on import rather than kept as raw code; the Mac title
+    /// bar is project data only (the packager and the player read it) and import leaves it be.
+    #[test]
+    fn generated_scene_roundtrip_keeps_bold_titles_and_screen_fit() {
+        use quartz_project::scene_screen::ScreenFitSpec;
+        let root = temp_root("scene_look_roundtrip");
+        let mut state = EditorProjectState::new("sync_test".to_owned());
+        state.manifest.scenes[0].source_file = "src/scripts/main_scene.rs".to_owned();
+        state.manifest.scenes[0].canvas.bold_titles = true;
+        state.manifest.scenes[0].canvas.screen_fit = ScreenFitSpec::Crop;
+        state.manifest.scenes[0].canvas.unified_titlebar = true;
+
+        let source = build_scene_source(&state, 0);
+        assert_eq!(source.matches("quartz::set_bold_titles(true);").count(), 1, "{source}");
+        assert_eq!(source.matches("canvas.set_screen_fit(quartz::ScreenFit::Crop);").count(), 1, "{source}");
+        assert!(!source.contains("itlebar"), "the title bar is not Rust");
+        let preview = crate::services::codegen::generate_quartz_preview(&state);
+        assert_eq!(preview.matches("quartz::set_bold_titles(true);").count(), 1, "the preview emitter writes it too");
+
+        write_all_generated_files_from_state(&state, &root).unwrap();
+        let mut files = Vec::new();
+        collect_rs_files(&root, &root.join("src"), &mut files);
+        let mut imported = EditorProjectState::new("sync_test".to_owned());
+        imported.manifest.scenes[0].source_file = "src/scripts/main_scene.rs".to_owned();
+        imported.manifest.scenes[0].canvas.unified_titlebar = true;
+        project_import::import_files_into_state(&mut imported, &root, &files, true).unwrap();
+        let back = &imported.manifest.scenes[0];
+        assert!(back.canvas.bold_titles, "bold titles survive the round trip");
+        assert_eq!(back.canvas.screen_fit, ScreenFitSpec::Crop);
+        assert!(back.canvas.unified_titlebar, "import leaves the title bar setting alone");
+        assert!(back.custom_code_blocks.iter().all(|block| !block.code.contains("set_bold_titles") && !block.code.contains("set_screen_fit")), "consumed, not kept as raw code too");
 
         let _ = std::fs::remove_dir_all(&root);
     }

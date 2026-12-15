@@ -6,6 +6,7 @@ use anyhow::{anyhow, Context, Result};
 
 mod editors;
 mod effect_editor;
+mod effect_clock_form;
 mod effects;
 mod fields;
 mod condition_editor;

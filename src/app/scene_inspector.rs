@@ -6,6 +6,7 @@ use eframe::egui::{self, DragValue, RichText};
 use super::fields::Fields;
 use super::shell::{DockTab, ForgeTheme};
 use super::QuartzForgeApp;
+use quartz_project::scene_screen::ScreenFitSpec;
 use crate::core::project::{PluginRegistration, PoolBlueprint, SceneDocument, SceneKind};
 use crate::core::quartz_domain::{
     CanvasOrientation, CrystallineConfigProfile, CrystallineQuality, QuartzExpr, QuartzExprKind, QuartzTargetRef, SceneCanvasSpec, SceneVariable,
@@ -244,6 +245,7 @@ impl QuartzForgeApp {
             (CrystallineConfigProfile::Arcade, "Arcade"),
         ];
         let qualities = [(CrystallineQuality::Low, "Low"), (CrystallineQuality::Medium, "Medium"), (CrystallineQuality::High, "High")];
+        let screen_fits = [(ScreenFitSpec::Bars, "Bars"), (ScreenFitSpec::Fill, "Fill"), (ScreenFitSpec::Crop, "Crop")];
         Fields::grid(ui, "scene_engine", |fields| {
             fields.check("Crystalline", "Rigid-body physics with real contacts, stacking and materials", &mut canvas.crystalline_enabled);
             if canvas.crystalline_enabled {
@@ -251,6 +253,9 @@ impl QuartzForgeApp {
                 fields.choice("Quality", "More solver steps: steadier stacks, more CPU", &mut canvas.crystalline_quality, &qualities);
             }
             fields.check("Pixel art", "Object pictures, animations and mount art draw with hard pixels instead of smoothed", &mut canvas.pixel_art);
+            fields.check("Bold titles", "All text draws in the bold title style: thickened glyphs, white to lavender, with a drop shadow", &mut canvas.bold_titles);
+            fields.choice("Screen fit", "How the canvas meets a window of another shape: bars around it, grow to fill it, or crop to cover it", &mut canvas.screen_fit, &screen_fits);
+            fields.check("Mac title bar", "Mac only: the game runs up under a see-through title bar. The packager writes it into the app; the Forge player applies it when it opens", &mut canvas.unified_titlebar);
         })
     }
 

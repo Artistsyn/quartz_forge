@@ -563,7 +563,7 @@ fn parse_object_followup_expr(
 
     if let Expr::MethodCall(call) = expr {
         let method = call.method.to_string();
-        if method == "set_effect" {
+        if method == "set_effect" || method == "set_clocked_effect" {
             if let Some(var_name) = expr_ident_name(&call.receiver)
                 && let Some(object) = built.get_mut(&var_name)
             {
@@ -1365,6 +1365,11 @@ fn import_scene_canvas_from_setup_scene(
 
     let mut changed = false;
     for stmt in &func.block.stmts {
+        let look_before = (scene.canvas.bold_titles, scene.canvas.screen_fit);
+        if crate::services::codegen_scene_look::SceneLookCodegen::read_stmt(stmt, &mut scene.canvas) {
+            changed |= look_before != (scene.canvas.bold_titles, scene.canvas.screen_fit);
+            continue;
+        }
         let Stmt::Expr(Expr::MethodCall(call), _) = stmt else { continue; };
         let Some(receiver_name) = expr_ident_name(&call.receiver) else { continue; };
         if receiver_name != "canvas" {
@@ -8477,6 +8482,9 @@ fn parse_f32_vec(expr: &Expr) -> Option<Vec<f32>> {
 /// was imported structurally — consumed from the setup_runtime catch-all so it
 /// is not also copied as raw code.
 fn is_synful_lighting_stmt(stmt: &Stmt) -> bool {
+    if let Stmt::Expr(Expr::Call(call), _) = stmt {
+        return matches!(&*call.func, Expr::Path(path) if path.path.segments.last().is_some_and(|segment| segment.ident == "set_bold_titles"));
+    }
     let Stmt::Expr(Expr::MethodCall(call), _) = stmt else { return false };
     if expr_ident_name(&call.receiver).as_deref() != Some("canvas") {
         return false;
@@ -8499,6 +8507,7 @@ fn is_synful_lighting_stmt(stmt: &Stmt) -> bool {
             | "set_engine_flames"
             | "set_asteroids"
             | "set_pixel_art"
+            | "set_screen_fit"
             | "set_lock_kit_json"
             | "set_screen_rules"
             | "set_glass_style"
@@ -8513,7 +8522,7 @@ fn is_synful_object_flag_stmt(stmt: &Stmt) -> bool {
     // `obj.set_glow_bloom(..)` is a method, not a field, but it is imported
     // onto the blueprint the same way.
     if let Stmt::Expr(Expr::MethodCall(call), _) = stmt {
-        return (call.method == "set_glow_bloom" || call.method == "set_effect" || call.method == "set_normal_map")
+        return (call.method == "set_glow_bloom" || call.method == "set_effect" || call.method == "set_clocked_effect" || call.method == "set_normal_map")
             && expr_ident_name(&call.receiver).as_deref() != Some("canvas");
     }
     let Stmt::Expr(Expr::Assign(assign), _) = stmt else { return false };

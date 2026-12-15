@@ -69,6 +69,7 @@ pub mod codegen_asteroids;
 pub mod codegen_ship_look;
 pub mod codegen_particles;
 pub mod codegen_pixel_art;
+pub mod codegen_scene_look;
 pub mod engine_location;
 pub mod gaps;
 pub mod hot_reload;
@@ -80,3 +81,5 @@ pub mod project_sync;
 mod gk2_codegen_tests;
 #[cfg(test)]
 mod gk3_codegen_tests;
+#[cfg(test)]
+mod clocked_effect_tests;

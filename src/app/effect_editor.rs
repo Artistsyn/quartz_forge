@@ -9,6 +9,7 @@ use crate::core::object_effect::{
 };
 use crate::core::quartz_domain::QuartzObjectBlueprint;
 use crate::core::shader_asset::ProjectShaderAsset;
+use super::effect_clock_form::ClockedLookForm;
 use super::effects::ProjectChoiceForm;
 
 /// Returns true if anything changed.
@@ -135,6 +136,7 @@ pub(super) fn object_effect_editor(ui: &mut egui::Ui, object: &mut QuartzObjectB
                     }
                 });
         }
+        changed |= ClockedLookForm::show(ui, spec, &id);
         if kind.takes("bulge") {
             changed |= ui
                 .add(Slider::new(&mut spec.bulge, 0.0..=1.0).text("rise (of height)"))
